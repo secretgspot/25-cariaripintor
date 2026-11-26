@@ -72,6 +72,16 @@
 	"estimator_paint_quality_luxury": "Lujo",
 	"estimator_unit_m2": "m²",
 	"estimator_unit_ft2": "ft²",
+	"house_size": "Tamaño de la casa",
+	"house_walls": "Paredes",
+	"house_trim": "Marcos",
+	"house_reset": "Restablecer colores",
+	"house_custom_color": "Color personalizado",
+	"house_rooms": "≈ {count} habitaciones",
+	"house_style_cottage": "Cabaña",
+	"house_style_ranch": "Casa de campo",
+	"house_style_estate": "Residencia",
+	"house_style_twostorey": "Dos plantas",
 	"meta_title": "Cariari Painter — Pintura exterior de casas en Cariari, Costa Rica",
 	"meta_description": "Servicios profesionales de pintura exterior en Cariari, Heredia. Acabados de calidad, servicio confiable y garantía de satisfacción. Solicite su cotización gratis."
 }

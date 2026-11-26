@@ -10,12 +10,10 @@
 	import Faq from '../components/FAQ.svelte';
 	import Estimator from '../components/Estimator.svelte';
 	import Ad from '../components/Ad.svelte';
-
-	let { data } = $props();
+	import House from '../components/House.svelte';
 
 	const locale = getLocale();
 	const wordmark = `/assets/logos/cariari_painter_v6_${locale}`;
-	const houseUrl = `/assets/houses/house_${data.house}.jpg`;
 	const ogImage = `https://cariaripintor.com/assets/logos/og-image${locale === 'en' ? '-en' : ''}.jpg`;
 </script>
 
@@ -34,13 +32,13 @@
 	<meta name="twitter:title" content={m.meta_title()} />
 	<meta name="twitter:description" content={m.meta_description()} />
 	<meta name="twitter:image" content={ogImage} />
-	<link rel="preload" as="image" href={houseUrl} />
 </svelte:head>
 
 <article id="home" class="home">
 	<Header />
 
-	<section id="section--home-hero" style={`background-image: url('${houseUrl}')`}>
+	<section id="section--home-hero">
+		<House />
 		<img
 			src={`${wordmark}.webp`}
 			srcset={`${wordmark}-800.webp 800w, ${wordmark}.webp 1424w`}
@@ -109,8 +107,6 @@
 	}
 
 	section {
-		background-size: cover;
-		background-position: center;
 		position: relative;
 		width: 100%;
 		height: 69vh;
@@ -120,17 +116,18 @@
 		align-items: end;
 		border-top-left-radius: inherit;
 		border-top-right-radius: inherit;
-		filter: brightness(var(--brightness));
 		&::after {
 			content: '';
 			position: absolute;
 			top: 0;
 			left: 0;
+			z-index: 1;
 			width: 100%;
 			height: 100%;
 			background: linear-gradient(0deg, var(--bg-primary), transparent 13%);
 			border-top-left-radius: inherit;
 			border-top-right-radius: inherit;
+			pointer-events: none;
 			/* Tablets and small laptops (769px - 1024px) */
 			@media (min-width: 769px) {
 				top: 1px;
@@ -142,6 +139,7 @@
 		max-width: 801px;
 		height: auto;
 		transform: translateY(73px);
+		filter: brightness(var(--brightness));
 		z-index: 2;
 
 		/* Small tablets and larger mobile devices (481px - 768px) */
