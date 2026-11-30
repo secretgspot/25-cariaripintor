@@ -121,6 +121,7 @@
 	.advertising {
 		grid-column: 1 / -1;
 		justify-self: center;
+		max-width: 100%;
 		margin-block-start: var(--size-large);
 		position: relative;
 		display: block;
@@ -169,7 +170,8 @@
 		border-radius: var(--border-radius);
 		place-self: center;
 		width: min-content;
-		min-width: 320px;
+		min-width: min(320px, 100%);
+		max-width: 100%;
 		height: auto;
 		min-height: 100px;
 		aspect-ratio: 320/100;

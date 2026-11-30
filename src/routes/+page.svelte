@@ -73,7 +73,7 @@
 		display: grid;
 		/* min() keeps the content column inside narrow viewports: a bare 42ch
 		   is ~374px wide and overflows phones. */
-		grid-template-columns: 1fr min(42ch, 100% - var(--size-medium)) 1fr;
+		grid-template-columns: minmax(0, 1fr) min(42ch, 100% - var(--size-medium)) minmax(0, 1fr);
 		align-items: center;
 		justify-content: center;
 		position: relative;
@@ -85,17 +85,17 @@
 
 		/* Small tablets and larger mobile devices (481px - 768px) */
 		@media (min-width: 481px) {
-			grid-template-columns: 1fr min(72ch, 100% - var(--size-medium)) 1fr;
+			grid-template-columns: minmax(0, 1fr) min(72ch, 100% - var(--size-medium)) minmax(0, 1fr);
 		}
 
 		/* Tablets and small laptops (769px - 1024px) */
 		@media (min-width: 769px) {
-			grid-template-columns: 1fr min(81ch, 100% - var(--size-medium)) 1fr;
+			grid-template-columns: minmax(0, 1fr) min(81ch, 100% - var(--size-medium)) minmax(0, 1fr);
 		}
 
 		/* Large desktops and high-resolution screens (1025px and up) */
 		@media (min-width: 1025px) {
-			grid-template-columns: 1fr min(90ch, 100% - var(--size-medium)) 1fr;
+			grid-template-columns: minmax(0, 1fr) min(90ch, 100% - var(--size-medium)) minmax(0, 1fr);
 			max-width: 1080px;
 			border-radius: var(--border-radius);
 			margin-block: var(--size-large);
@@ -109,6 +109,7 @@
 	section {
 		position: relative;
 		width: 100%;
+		min-width: 0;
 		height: 69vh;
 		display: grid;
 		grid-column: 1 / -1;
