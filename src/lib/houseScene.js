@@ -556,7 +556,7 @@ export function createHouseScene({
 	const upperRoof = makeRoofPair(upper);
 
 	// ------------------------------------------------------------- window kit
-	function makeWindow(width, height, { cols = 2, rows = 1, side = false } = {}) {
+	function makeWindow(width, height, { cols = 2, rows = 1 } = {}) {
 		const group = new THREE.Group();
 
 		// The wall is solid, so the "reveal" is a shallow dark box laid over the
@@ -618,7 +618,6 @@ export function createHouseScene({
 		box(group, trimMat, width + band * 2 + 0.14, 0.08, 0.24, 0, -height / 2 - band - 0.04, z + 0.02, {
 			paint: true
 		});
-		group.userData.side = side;
 		return group;
 	}
 
@@ -626,9 +625,6 @@ export function createHouseScene({
 	house.add(mainWindow);
 	const upperWindow = makeWindow(3.55, 2.15, { cols: 2 });
 	upper.add(upperWindow);
-	const upperSide = makeWindow(1.45, 1.65, { cols: 1, side: true });
-	upper.add(upperSide);
-	upperSide.rotation.y = Math.PI / 2;
 
 	// Entry door: dark fluted leaf with a slim brass pull.
 	const door = new THREE.Group();
@@ -784,14 +780,6 @@ export function createHouseScene({
 	const treeB = makeTree(47);
 	house.add(treeA, treeB);
 
-	const cypressA = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.34, 2.5, 7), plantMat);
-	cypressA.position.y = 1.25;
-	cypressA.castShadow = true;
-	const cypressB = cypressA.clone();
-	cypressB.position.y = 1.25;
-	house.add(cypressA, cypressB);
-	recipes.geometries.add(cypressA.geometry);
-
 	// -------------------------------------------------------------- layout
 	let currentT = clamp((Number(initialArea) - 10) / 490, 0, 1);
 	let targetT = currentT;
@@ -856,7 +844,6 @@ export function createHouseScene({
 
 		// Upper storey glazing and balcony.
 		upperWindow.position.set(-upW * 0.12, 1.22, upD / 2 + 0.03);
-		upperSide.position.set(upW / 2 + 0.04, 1.5, 0.6);
 		balcony.visible = balconyT > 0.015;
 		balcony.position.set(0, 0.02, upD / 2 - 0.02);
 		balcony.scale.set(upW * 0.63, 1, Math.max(balconyT, 0.0001));
@@ -873,10 +860,13 @@ export function createHouseScene({
 		drive.scale.set(Math.max(0.0001, gw + 0.3), 0.04, 4.6);
 		planterR.position.set(blockX + w / 2 + 0.72, 0, front + 0.45);
 		planterL.position.set(garageX - gw / 2 - 0.78, 0, front + 0.45);
-		treeA.position.set(blockX + w / 2 + 2.6, 0, -d / 2 - 1.7);
-		treeB.position.set(-w / 2 + blockX - gw - 2.4, 0, -d / 2 - 1.6);
-		cypressA.position.set(blockX + w / 2 + 1.35, 1.25, -d / 2 - 2.5);
-		cypressB.position.set(-w / 2 + blockX - gw - 1.25, 1.25, -d / 2 - 2.4);
+		// Straight-on the camera sits on the façade normal, so anything behind the
+		// house collapses inward in perspective. The planting sits further out the
+		// wider the house gets, so the canopies only clip the roof corners instead
+		// of perching on the parapet.
+		const flank = w * 0.42 + 0.4;
+		treeA.position.set(blockX + w / 2 + flank, 0, -d / 2 - 1.7);
+		treeB.position.set(-w / 2 + blockX - gw - flank, 0, -d / 2 - 1.6);
 
 		pad.scale.set(totalW * 0.92, totalW * 0.62, 1);
 		contact.scale.set(totalW * 1.2, d * 1.15, 1);
@@ -908,7 +898,10 @@ export function createHouseScene({
 	}
 
 	// ---------------------------------------------------------------- camera
-	const baseYaw = 0.32;
+	// Dead-on elevation: the camera sits on the façade normal so the front wall
+	// stays parallel to the screen and no side return is visible. The vertical
+	// angle survives via baseElev below.
+	const baseYaw = 0;
 	const baseElev = 0.115;
 	let radius = 20.5;
 	let cover = 1;
@@ -1162,9 +1155,11 @@ export function createHouseScene({
 	document.addEventListener('visibilitychange', onVisibility);
 
 	function step(dt) {
-		// Camera parallax: damped spring, never more than ±6° yaw / ±3° pitch.
+		// Camera parallax: damped spring, never more than ±1.5° yaw / ±3° pitch.
+		// The yaw sway is intentionally tiny so the house never reads as rotated
+		// away from the straight-on elevation.
 		if (!reduced) {
-			const targetYaw = pointer.x * 0.1047;
+			const targetYaw = pointer.x * 0.0262;
 			const targetPitch = -pointer.y * 0.0524;
 			rig.yaw = damp(rig.yaw, targetYaw, 4.2, dt);
 			rig.pitch = damp(rig.pitch, targetPitch, 4.2, dt);
