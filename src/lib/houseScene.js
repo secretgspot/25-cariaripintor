@@ -15,11 +15,7 @@ import * as THREE from 'three';
  * WebGL context itself.
  */
 
-const MAX_SPLATS = 48;
-const SPLAT_RADIUS = 1.42;
-const SPLAT_LIFE = 1.15;
 const SWEEP_SPEED = 0.82;
-const PAINT_DONE = 1.1;
 const SWEEP_MAX = 1.14;
 
 const LIGHT = {
@@ -34,10 +30,10 @@ const LIGHT = {
 	fillI: 0.45,
 	env: 1.05,
 	exposure: 0.94,
-	glassEmissive: '#ffbf78',
-	glassEmissiveI: 0.01,
+	glassEmissive: '#dceaf3',
+	glassEmissiveI: 0.46,
 	glassColor: '#101a1f',
-	shadow: 0.4,
+	shadow: 0.28,
 	pad: '#dcd5c6',
 	padOpacity: 0.45,
 	roof: '#3e4448',
@@ -61,9 +57,9 @@ const DARK = {
 	env: 0.5,
 	exposure: 1.12,
 	glassEmissive: '#ffb066',
-	glassEmissiveI: 0.55,
+	glassEmissiveI: 0.72,
 	glassColor: '#0b1218',
-	shadow: 0.66,
+	shadow: 0.55,
 	pad: '#1a1f26',
 	padOpacity: 0.7,
 	roof: '#1c2024',
@@ -92,15 +88,6 @@ function mulberry(seed) {
 		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
 		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 	};
-}
-
-/** Matte, sun-faded primer version of a paint colour. */
-function weathered(hex) {
-	const c = new THREE.Color(hex);
-	const hsl = { h: 0, s: 0, l: 0 };
-	c.getHSL(hsl);
-	c.setHSL(hsl.h, hsl.s * 0.26, clamp(hsl.l * 0.72 + 0.2, 0.52, 0.86));
-	return c.lerp(new THREE.Color('#cdc3ae'), 0.24);
 }
 
 function makeStuccoTexture(size = 384) {
@@ -209,10 +196,43 @@ function makeEnvironmentTexture(dark) {
 }
 
 /**
+ * Glazing reads as a reflected sky: a bright horizon at the top of each pane
+ * fading to a dark reveal at the sill, with one soft diagonal sheen across it.
+ * Used as an emissive map so the windows keep their depth in every light.
+ */
+function makeGlassTexture() {
+	const canvas = document.createElement('canvas');
+	canvas.width = 64;
+	canvas.height = 256;
+	const ctx = canvas.getContext('2d');
+
+	const sky = ctx.createLinearGradient(0, 0, 0, canvas.height);
+	sky.addColorStop(0, '#f4fafd');
+	sky.addColorStop(0.16, '#b6c8d3');
+	sky.addColorStop(0.44, '#7c8f9b');
+	sky.addColorStop(0.7, '#47575f');
+	sky.addColorStop(1, '#37454d');
+	ctx.fillStyle = sky;
+	ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+	const sheen = ctx.createLinearGradient(0, canvas.height, canvas.width, 0);
+	sheen.addColorStop(0, 'rgba(255,255,255,0)');
+	sheen.addColorStop(0.4, 'rgba(255,255,255,0.04)');
+	sheen.addColorStop(0.5, 'rgba(255,255,255,0.3)');
+	sheen.addColorStop(0.6, 'rgba(255,255,255,0.04)');
+	sheen.addColorStop(1, 'rgba(255,255,255,0)');
+	ctx.fillStyle = sheen;
+	ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+	const tex = new THREE.CanvasTexture(canvas);
+	tex.colorSpace = THREE.SRGBColorSpace;
+	return tex;
+}
+
+/**
  * @param {object} options
  * @param {HTMLCanvasElement} options.canvas
  * @param {HTMLElement} [options.host]
- * @param {(painted: boolean) => void} [options.onPaintChange]
  * @param {() => void} [options.onReady]
  */
 export function createHouseScene({
@@ -221,7 +241,6 @@ export function createHouseScene({
 	initialWall = '#ffffff',
 	initialTrim = '#ffffff',
 	initialArea = 140,
-	onPaintChange,
 	onReady
 }) {
 	const stage = host ?? canvas.parentElement;
@@ -259,6 +278,7 @@ export function createHouseScene({
 	sun.shadow.mapSize.set(shadowSize, shadowSize);
 	sun.shadow.bias = -0.00045;
 	sun.shadow.normalBias = 0.026;
+	sun.shadow.radius = 2.4;
 	sun.shadow.camera.near = 1;
 	sun.shadow.camera.far = 60;
 	scene.add(sun, sun.target);
@@ -376,6 +396,7 @@ export function createHouseScene({
 	const stuccoTex = track(makeStuccoTexture());
 	const radialTex = track(makeRadialTexture());
 	const contactTex = track(makeContactTexture());
+	const glassTex = track(makeGlassTexture());
 
 	const wallMat = makePaintMaterial('wall', '#ffffff');
 	wallMat.bumpMap = stuccoTex;
@@ -402,6 +423,7 @@ export function createHouseScene({
 		roughness: 0.055,
 		metalness: 0.32,
 		envMapIntensity: 4.2,
+		emissiveMap: glassTex,
 		emissive: 0xffbf78,
 		emissiveIntensity: 0.01
 	});
@@ -625,9 +647,14 @@ export function createHouseScene({
 	door.add(pull);
 	recipes.geometries.add(pull.geometry);
 
-	// Paneled garage door.
+	// Paneled garage door, framed by a dark reveal so the white panels still
+	// read against white stucco.
 	const garageDoor = new THREE.Group();
 	house.add(garageDoor);
+	box(garageDoor, darkMat, 4.08, 2.36, 0.06, 0, 1.14, -0.035, {
+		cast: false,
+		paint: false
+	});
 	box(garageDoor, trimMat, 4, 2.28, 0.1, 0, 1.14, 0, { paint: true });
 	for (let i = 0; i < 5; i++) {
 		box(garageDoor, darkMat, 3.9, 0.035, 0.045, 0, 0.24 + i * 0.44, 0.065, {
@@ -834,8 +861,8 @@ export function createHouseScene({
 		balcony.position.set(0, 0.02, upD / 2 - 0.02);
 		balcony.scale.set(upW * 0.63, 1, Math.max(balconyT, 0.0001));
 
-		// Garage door slides into existence with the wing.
-		garageDoor.visible = garageT > 0.02;
+		// Garage door slides into existence once the wing has real width.
+		garageDoor.visible = garageT > 0.5;
 		garageDoor.position.set(garageX, 0.04, front + 0.045);
 		garageDoor.scale.x = Math.max(0.0001, (gw - 0.62) / 4);
 
@@ -1116,7 +1143,6 @@ export function createHouseScene({
 	let raf = 0;
 	let last = performance.now();
 	let ready = false;
-	let elapsed = 0;
 	let intro = reduced ? 1 : 0;
 
 	const intersectionObserver = new IntersectionObserver(
@@ -1136,8 +1162,6 @@ export function createHouseScene({
 	document.addEventListener('visibilitychange', onVisibility);
 
 	function step(dt) {
-		elapsed += dt;
-
 		// Camera parallax: damped spring, never more than ±6° yaw / ±3° pitch.
 		if (!reduced) {
 			const targetYaw = pointer.x * 0.1047;

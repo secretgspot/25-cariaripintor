@@ -16,19 +16,9 @@
 		{ id: 'modern', min: 401, max: 500, name: m.house_style_modern() }
 	];
 
-	// Architectural pairs rather than a lone colour: walls and trim are read
-	// together, the way an exterior scheme is actually chosen.
-	const PRESETS = [
-		{ key: 'alabaster', wall: '#f3ecdd', trim: '#ffffff', name: m.house_preset_alabaster() },
-		{ key: 'slate', wall: '#6d7a82', trim: '#f2f1ec', name: m.house_preset_slate() },
-		{ key: 'sandstone', wall: '#d7b28a', trim: '#fbf5e9', name: m.house_preset_sandstone() },
-		{ key: 'charcoal', wall: '#e9e4d9', trim: '#2b3034', name: m.house_preset_charcoal() }
-	];
-
 	let area = $state(DEFAULT_AREA);
 	let wall = $state(DEFAULT_WALL);
 	let trim = $state(DEFAULT_TRIM);
-	let painted = $state(false);
 	let ready = $state(false);
 	let canvasEl = $state.raw(null);
 	let scene = $state.raw(null);
@@ -39,13 +29,6 @@
 	);
 	const rooms = $derived(Math.max(1, Math.round(area / 30)));
 	const tickProgress = $derived(((area - MIN_AREA) / (MAX_AREA - MIN_AREA)) * (STYLES.length - 1));
-	const activePreset = $derived(
-		PRESETS.find(
-			(preset) =>
-				preset.wall.toLowerCase() === wall.toLowerCase() &&
-				preset.trim.toLowerCase() === trim.toLowerCase()
-		)?.key ?? null
-	);
 
 	const clampArea = (value) => {
 		const number = Number(value);
@@ -94,9 +77,6 @@
 					initialWall: untrack(() => wall),
 					initialTrim: untrack(() => trim),
 					initialArea: untrack(() => area),
-					onPaintChange: (value) => {
-						painted = value;
-					},
 					onReady: () => {
 						ready = true;
 					}
@@ -132,19 +112,22 @@
 		current.setTrimColor(trim);
 	});
 
+	// The colour value is applied from state rather than rendered on the server:
+	// a server-rendered `value` is stripped during hydration, and Chrome complains
+	// that the temporary empty colour is not a valid CSS colour.
+	function syncColor(node, value) {
+		node.value = value;
+		return {
+			update(next) {
+				if (node.value !== next) node.value = next;
+			}
+		};
+	}
+
 	function reset() {
 		area = DEFAULT_AREA;
 		wall = DEFAULT_WALL;
 		trim = DEFAULT_TRIM;
-	}
-
-	function applyPreset(preset) {
-		wall = preset.wall;
-		trim = preset.trim;
-	}
-
-	function togglePaint() {
-		scene?.togglePaint();
 	}
 </script>
 
@@ -201,75 +184,32 @@
 	</div>
 
 	<div class="palette">
-		<div class="colors">
-			<div class="color-row">
-				<span class="color-label">{m.house_walls()}</span>
-				<label
-					class="wheel"
-					style={`--c:${wall}`}
-					title={`${m.house_walls()} · ${m.house_custom_color()}`}>
-					<input
-						type="color"
-						bind:value={wall}
-						aria-label={`${m.house_walls()} · ${m.house_custom_color()}`} />
-				</label>
-			</div>
-			<div class="color-row">
-				<span class="color-label">{m.house_trim()}</span>
-				<label
-					class="wheel"
-					style={`--c:${trim}`}
-					title={`${m.house_trim()} · ${m.house_custom_color()}`}>
-					<input
-						type="color"
-						bind:value={trim}
-						aria-label={`${m.house_trim()} · ${m.house_custom_color()}`} />
-				</label>
-			</div>
+		<div class="color-row">
+			<span class="color-label">{m.house_walls()}</span>
+			<label
+				class="wheel"
+				style={`--c:${wall}`}
+				title={`${m.house_walls()} · ${m.house_custom_color()}`}>
+				<input
+					type="color"
+					use:syncColor={wall}
+					oninput={(event) => (wall = event.currentTarget.value)}
+					aria-label={`${m.house_walls()} · ${m.house_custom_color()}`} />
+			</label>
 		</div>
-
-		<div class="presets" role="group" aria-label={m.house_presets()}>
-			{#each PRESETS as preset (preset.key)}
-				<button
-					type="button"
-					class="preset"
-					class:active={activePreset === preset.key}
-					style={`--wall:${preset.wall}; --trim:${preset.trim}`}
-					onclick={() => applyPreset(preset)}
-					title={preset.name}
-					aria-label={preset.name}
-					aria-pressed={activePreset === preset.key}>
-					<span></span>
-				</button>
-			{/each}
+		<div class="color-row">
+			<span class="color-label">{m.house_trim()}</span>
+			<label
+				class="wheel"
+				style={`--c:${trim}`}
+				title={`${m.house_trim()} · ${m.house_custom_color()}`}>
+				<input
+					type="color"
+					use:syncColor={trim}
+					oninput={(event) => (trim = event.currentTarget.value)}
+					aria-label={`${m.house_trim()} · ${m.house_custom_color()}`} />
+			</label>
 		</div>
-	</div>
-
-	<div class="actions">
-		<button
-			type="button"
-			class="paint-toggle"
-			class:on={painted}
-			onclick={togglePaint}
-			disabled={!scene}
-			aria-pressed={painted}>
-			<svg
-				viewBox="0 0 24 24"
-				width="15"
-				height="15"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="1.7"
-				stroke-linecap="round"
-				stroke-linejoin="round"
-				aria-hidden="true">
-				<rect x="3" y="4" width="13" height="6" rx="1.4" />
-				<path d="M16 7h3.2A1.8 1.8 0 0 1 21 8.8V11a1.8 1.8 0 0 1-1.8 1.8H12V15" />
-				<rect x="9.4" y="15" width="5.2" height="6" rx="1" />
-			</svg>
-			<span>{painted ? m.house_repaint() : m.house_paint_all()}</span>
-		</button>
-		<p class="hint">{m.house_hint()}</p>
 	</div>
 </div>
 
@@ -306,9 +246,7 @@
 		display: block;
 		width: 100%;
 		height: 100%;
-		cursor: crosshair;
-		touch-action: pan-y;
-		pointer-events: auto;
+		pointer-events: none;
 		opacity: 0;
 		transition: opacity 0.8s ease;
 	}
@@ -332,7 +270,7 @@
 			top: 26px;
 			right: 34px;
 			left: auto;
-			width: clamp(300px, 30vw, 366px);
+			width: clamp(280px, 28vw, 340px);
 		}
 	}
 
@@ -498,21 +436,15 @@
 		display: flex;
 		align-items: center;
 		justify-content: flex-end;
-		gap: 16px;
+		gap: 22px;
 		margin-top: 2px;
-	}
-
-	.colors {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
 	}
 
 	.color-row {
 		display: flex;
 		align-items: center;
 		justify-content: flex-end;
-		gap: 10px;
+		gap: 9px;
 	}
 
 	.color-label {
@@ -576,109 +508,6 @@
 		cursor: pointer;
 	}
 
-	.presets {
-		display: grid;
-		grid-template-columns: repeat(2, 18px);
-		gap: 6px;
-	}
-
-	.preset {
-		display: grid;
-		place-items: center;
-		width: 18px;
-		height: 18px;
-		padding: 0;
-		border: 0;
-		border-radius: 50%;
-		background: transparent;
-		cursor: pointer;
-	}
-
-	.preset span {
-		display: block;
-		width: 14px;
-		height: 14px;
-		border-radius: 50%;
-		background: linear-gradient(135deg, var(--wall) 0 50%, var(--trim) 50% 100%);
-		box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--txt-primary) 32%, transparent);
-		transition:
-			transform 0.16s ease,
-			box-shadow 0.16s ease;
-	}
-
-	.preset:hover span {
-		transform: scale(1.14);
-	}
-
-	.preset.active span {
-		box-shadow:
-			inset 0 0 0 1px color-mix(in oklab, var(--txt-primary) 32%, transparent),
-			0 0 0 2px #c4992f;
-	}
-
-	.preset:focus-visible {
-		outline: 2px solid #c4992f;
-		outline-offset: 2px;
-		border-radius: 50%;
-	}
-
-	.actions {
-		display: flex;
-		align-items: center;
-		justify-content: flex-end;
-		gap: 12px;
-		margin-top: 1px;
-	}
-
-	.paint-toggle {
-		display: inline-flex;
-		align-items: center;
-		gap: 7px;
-		padding: 5px 11px 5px 9px;
-		border: 1px solid color-mix(in oklab, var(--txt-primary) 22%, transparent);
-		border-radius: 999px;
-		background: color-mix(in oklab, var(--bg-primary) 34%, transparent);
-		backdrop-filter: blur(6px);
-		color: var(--txt-primary);
-		font-size: 0.72rem;
-		font-weight: 600;
-		line-height: 1;
-		cursor: pointer;
-		transition:
-			border-color 0.2s ease,
-			color 0.2s ease,
-			background 0.2s ease;
-	}
-
-	.paint-toggle:hover {
-		border-color: #c4992f;
-		color: #a97d1f;
-	}
-
-	.paint-toggle.on {
-		border-color: color-mix(in oklab, #c4992f 70%, transparent);
-		color: #a97d1f;
-	}
-
-	.paint-toggle:disabled {
-		opacity: 0.35;
-		cursor: default;
-	}
-
-	.paint-toggle:focus-visible {
-		outline: 2px solid #c4992f;
-		outline-offset: 2px;
-	}
-
-	.hint {
-		max-width: 27ch;
-		margin: 0;
-		font-size: 0.66rem;
-		line-height: 1.35;
-		text-align: right;
-		color: var(--txt-tertiary);
-	}
-
 	.sr-only {
 		position: absolute;
 		width: 1px;
@@ -694,8 +523,8 @@
 	@media (max-width: 768px) {
 		.deck {
 			top: 8px;
-			left: 12px;
-			right: 12px;
+			left: 10px;
+			right: 10px;
 			gap: 3px;
 		}
 
@@ -708,25 +537,8 @@
 		}
 
 		.palette {
-			justify-content: space-between;
-			gap: 10px;
-		}
-
-		.colors {
-			flex-direction: row;
-			gap: 14px;
-		}
-
-		.presets {
-			grid-template-columns: repeat(4, 18px);
-		}
-
-		.actions {
-			margin-top: 0;
-		}
-
-		.hint {
-			display: none;
+			justify-content: flex-start;
+			gap: 20px;
 		}
 	}
 
@@ -737,27 +549,13 @@
 				radial-gradient(72% 62% at 16% 0%, rgb(58 98 148 / 0.16), transparent 72%);
 		}
 
-		.gl {
-			cursor: crosshair;
-		}
-
-		.paint-toggle {
-			background: color-mix(in oklab, var(--bg-primary) 58%, transparent);
-		}
-
-		.paint-toggle:hover,
-		.paint-toggle.on {
-			color: #e0b45a;
-		}
 	}
 
 	@media (prefers-reduced-motion: reduce) {
 		.gl,
 		.reset,
 		.wheel,
-		.ticks span,
-		.preset span,
-		.paint-toggle {
+		.ticks span {
 			transition: none;
 		}
 	}
