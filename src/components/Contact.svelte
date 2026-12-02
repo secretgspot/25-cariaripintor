@@ -1,6 +1,7 @@
 <script>
 	import { m } from '#lib/paraglide/messages.js';
 	import { enhance } from '$app/forms';
+	import { design, designSummary } from '#lib/houseDesign.svelte.js';
 	let sending = $state(false);
 	let success = $state(false);
 	let error = $state(false);
@@ -19,6 +20,15 @@
 			<!-- We’re helping homes in the Real Cariari area look their best. -->
 			{m.contact_subtitle()}
 		</p>
+		<div class="design-recap">
+			<span class="swatches" aria-hidden="true">
+				<span style={`--c:${design.wall}`}></span>
+				<span style={`--c:${design.trim}`}></span>
+			</span>
+			<span>
+				{m.house_design()}: {design.area} m²
+			</span>
+		</div>
 		<footer>
 			<h3>
 				<a href={`tel:${String(import.meta.env.VITE_PHONE).replace(/[^\d+]/g, '')}`}>
@@ -69,6 +79,7 @@
 					}
 				};
 			}}>
+			<input type="hidden" name="design" value={designSummary()} />
 			<div>
 				<label for="name">
 					<!-- Name -->
@@ -194,6 +205,36 @@
 		clip: rect(0, 0, 0, 0);
 		white-space: nowrap;
 		border: 0;
+	}
+
+	.design-recap {
+		display: flex;
+		align-items: center;
+		gap: 9px;
+		padding: 4px 12px 4px 6px;
+		border: 1px solid var(--border-color);
+		border-radius: 999px;
+		font-size: 0.78rem;
+		color: var(--txt-secondary);
+	}
+
+	.swatches {
+		display: flex;
+		flex: 0 0 auto;
+	}
+
+	.swatches span {
+		width: 18px;
+		height: 18px;
+		border-radius: 50%;
+		background: var(--c);
+		box-shadow:
+			0 0 0 2px var(--bg-primary),
+			0 0 0 3px var(--border-color);
+	}
+
+	.swatches span + span {
+		margin-left: -3px;
 	}
 
 	.contact-form {

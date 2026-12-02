@@ -1,119 +1,190 @@
 <script>
 	import { m } from '#lib/paraglide/messages.js';
+	import { track } from '#lib/analytics.js';
+	import {
+		design,
+		BANDS,
+		PALETTES,
+		MIN_AREA,
+		MAX_AREA,
+		bandFor,
+		setArea,
+		applyPalette,
+		resetDesign,
+		hydrateDesign,
+		designUrl,
+		designSummary
+	} from '#lib/houseDesign.svelte.js';
 	import HouseCanvas from './HouseCanvas.svelte';
 
-	const MIN_AREA = 10;
-	const MAX_AREA = 500;
-	const DEFAULT_AREA = 140;
-	const DEFAULT_WALL = '#ffffff';
-	const DEFAULT_TRIM = '#ffffff';
+	const PHONE = String(import.meta.env.VITE_PHONE ?? '+506 8709 5738').replace(/\D/g, '');
 
-	const STYLES = [
-		{ id: 'cottage', min: 10, max: 110, name: m.house_style_cottage() },
-		{ id: 'porch', min: 111, max: 200, name: m.house_style_porch() },
-		{ id: 'colonial', min: 201, max: 300, name: m.house_style_colonial() },
-		{ id: 'manor', min: 301, max: 400, name: m.house_style_manor() },
-		{ id: 'modern', min: 401, max: 500, name: m.house_style_modern() }
-	];
-
-	let area = $state(DEFAULT_AREA);
-	let wall = $state(DEFAULT_WALL);
-	let trim = $state(DEFAULT_TRIM);
-	let booted = $state(false);
+	let canvasApi = $state.raw(null);
 	let sceneFailed = $state(false);
+	let copied = $state(false);
+	let copyTimer = 0;
 
-	const progress = $derived(((area - MIN_AREA) / (MAX_AREA - MIN_AREA)) * 100);
-	const band = $derived(
-		STYLES.find((entry) => area >= entry.min && area <= entry.max) ?? STYLES[STYLES.length - 1]
+	const progress = $derived(((design.area - MIN_AREA) / (MAX_AREA - MIN_AREA)) * 100);
+	const band = $derived(bandFor(design.area));
+	const bandName = $derived(m[`house_style_${band.id}`]());
+	const rooms = $derived(Math.max(1, Math.round(design.area / 30)));
+	const activePalette = $derived(
+		PALETTES.find(
+			(palette) => palette.wall === design.wall && palette.trim === design.trim
+		)?.id ?? null
 	);
-	const rooms = $derived(Math.max(1, Math.round(area / 30)));
 
-	const clampArea = (value) => {
-		const number = Number(value);
-		if (!Number.isFinite(number)) return DEFAULT_AREA;
-		return Math.round(Math.min(MAX_AREA, Math.max(MIN_AREA, number)));
-	};
-
+	// Storage or a shared link land after hydration; the deck's `.boot` veil
+	// hides the server defaults until then.
 	$effect(() => {
-		try {
-			const storedArea = localStorage.getItem('cariari.house.area.v2');
-			if (storedArea !== null) area = clampArea(storedArea);
-			const storedWall = localStorage.getItem('cariari.house.wall.v2');
-			if (/^#[0-9a-f]{6}$/i.test(storedWall ?? '')) wall = storedWall;
-			const storedTrim = localStorage.getItem('cariari.house.trim.v2');
-			if (/^#[0-9a-f]{6}$/i.test(storedTrim ?? '')) trim = storedTrim;
-		} catch {
-			// Private mode and storage-denied contexts keep the defaults.
-		}
-		// The server cannot know the stored design, so the deck stays hidden
-		// until this first read lands instead of flashing the defaults.
-		booted = true;
+		hydrateDesign();
 	});
 
-	// Dragging the slider fires on every step; write once the design settles
-	// rather than three synchronous `setItem` calls per pixel.
-	$effect(() => {
-		const design = { area, wall, trim };
-		const id = setTimeout(() => {
-			try {
-				localStorage.setItem('cariari.house.area.v2', String(design.area));
-				localStorage.setItem('cariari.house.wall.v2', design.wall);
-				localStorage.setItem('cariari.house.trim.v2', design.trim);
-			} catch {
-				// Storage is optional.
-			}
-		}, 250);
-		return () => clearTimeout(id);
-	});
+	const trackArea = (source) =>
+		track('house_area', { area: design.area, band: bandFor(design.area).id, source });
 
-	// The colour value is applied from state rather than rendered on the server:
-	// a server-rendered `value` is stripped during hydration, and Chrome complains
-	// that the temporary empty colour is not a valid CSS colour.
-	function syncColor(node, value) {
-		node.value = value;
-		return {
-			update(next) {
-				if (node.value !== next) node.value = next;
-			}
-		};
+	function choosePalette(palette) {
+		applyPalette(palette.id);
+		track('house_palette', { palette: palette.id });
 	}
 
-	function reset() {
-		area = DEFAULT_AREA;
-		wall = DEFAULT_WALL;
-		trim = DEFAULT_TRIM;
+	async function copyLink() {
+		const url = designUrl();
+		try {
+			await navigator.clipboard.writeText(url);
+		} catch {
+			const field = document.createElement('input');
+			field.value = url;
+			field.setAttribute('readonly', '');
+			field.style.position = 'fixed';
+			field.style.opacity = '0';
+			document.body.append(field);
+			field.select();
+			document.execCommand('copy');
+			field.remove();
+		}
+		copied = true;
+		clearTimeout(copyTimer);
+		copyTimer = setTimeout(() => (copied = false), 1800);
+		track('house_share', { method: 'copy' });
+	}
+
+	function dataUrlToFile(dataUrl) {
+		const [meta, encoded] = dataUrl.split(',');
+		const mime = meta.slice(5, meta.indexOf(';')) || 'image/png';
+		const binary = atob(encoded);
+		const bytes = new Uint8Array(binary.length);
+		for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+		return new File([bytes], 'cariari-painter-design.png', { type: mime });
+	}
+
+	function downloadPng(dataUrl) {
+		const link = document.createElement('a');
+		link.href = dataUrl;
+		link.download = `cariari-painter-${design.area}m2.png`;
+		document.body.append(link);
+		link.click();
+		link.remove();
+	}
+
+	async function sendDesign() {
+		const dataUrl = canvasApi?.snapshot() ?? null;
+		const file = dataUrl ? dataUrlToFile(dataUrl) : null;
+		const text = `${designSummary()}\n${designUrl()}`;
+
+		if (file && navigator.canShare?.({ files: [file] })) {
+			try {
+				await navigator.share({ files: [file], title: m.house_send(), text });
+				track('house_send', { method: 'native' });
+				return;
+			} catch (error) {
+				// The visitor closed the share sheet: that is not a failure.
+				if (error?.name === 'AbortError') return;
+			}
+		}
+
+		// Desktop browsers cannot attach files to wa.me, so the image downloads
+		// and the chat opens with the design details already written out.
+		if (dataUrl) downloadPng(dataUrl);
+		window.open(`https://wa.me/${PHONE}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+		track('house_send', { method: 'whatsapp' });
 	}
 </script>
 
-<HouseCanvas bind:failed={sceneFailed} {area} {wall} {trim} />
+<HouseCanvas
+	bind:this={canvasApi}
+	bind:failed={sceneFailed}
+	area={design.area}
+	wall={design.wall}
+	trim={design.trim} />
 
-<div class="deck" class:boot={!booted}>
+<div class="deck" class:boot={!design.loaded}>
 	<div class="deck-head">
 		<div class="readout">
-			<span class="area">{area}</span>
+			<span class="area">{design.area}</span>
 			<span class="unit">{m.estimator_unit_m2()}</span>
-			<span class="rooms">{rooms === 1 ? m.house_room() : m.house_rooms({ count: rooms })}</span>
+			<span class="rooms"
+				>{rooms === 1 ? m.house_room() : m.house_rooms({ count: rooms })}</span
+			>
 		</div>
-		<button
-			type="button"
-			class="reset"
-			onclick={reset}
-			title={m.house_reset()}
-			aria-label={m.house_reset()}>
-			<svg
-				viewBox="0 0 24 24"
-				width="16"
-				height="16"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="1.8"
-				stroke-linecap="round"
-				stroke-linejoin="round"
-				aria-hidden="true">
-				<path d="M3 12a9 9 0 1 0 3-6.7" />
-				<path d="M3 4v5h5" />
-			</svg>
-		</button>
+		<div class="head-actions">
+			<button
+				type="button"
+				class="icon"
+				class:on={copied}
+				onclick={copyLink}
+				title={copied ? m.house_copied() : m.house_share()}
+				aria-label={copied ? m.house_copied() : m.house_share()}>
+				{#if copied}
+					<svg
+						viewBox="0 0 24 24"
+						width="16"
+						height="16"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="1.8"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+						aria-hidden="true">
+						<path d="m20 6-11 11-5-5" />
+					</svg>
+				{:else}
+					<svg
+						viewBox="0 0 24 24"
+						width="16"
+						height="16"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="1.8"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+						aria-hidden="true">
+						<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+						<path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+					</svg>
+				{/if}
+			</button>
+			<button
+				type="button"
+				class="icon"
+				onclick={sendDesign}
+				title={m.house_send_hint()}
+				aria-label={m.house_send()}>
+				<svg
+					viewBox="0 0 24 24"
+					width="16"
+					height="16"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="1.8"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+					aria-hidden="true">
+					<path d="m22 2-7 20-4-9-9-4Z" />
+					<path d="M22 2 11 13" />
+				</svg>
+			</button>
+		</div>
 	</div>
 
 	<label class="range-row">
@@ -123,45 +194,54 @@
 			min={MIN_AREA}
 			max={MAX_AREA}
 			step="1"
-			bind:value={area}
+			value={design.area}
+			oninput={(event) => setArea(event.currentTarget.value)}
+			onchange={() => trackArea('hero')}
 			style={`--progress:${progress}%`}
-			aria-valuetext={`${area} ${m.estimator_unit_m2()} · ${band.name}`} />
+			aria-valuetext={`${design.area} ${m.estimator_unit_m2()} · ${bandName}`} />
 	</label>
 
 	<div class="ticks" aria-hidden="true">
-		{#each STYLES as entry, index (entry.id)}
-			<span class:on={index <= (progress / 100) * (STYLES.length - 1)}></span>
+		{#each BANDS as entry, index (entry.id)}
+			<span class:on={index <= (progress / 100) * (BANDS.length - 1)}></span>
 		{/each}
 	</div>
 
 	{#if !sceneFailed}
-		<div class="palette">
-			<div class="color-row">
-				<span class="color-label">{m.house_walls()}</span>
-				<label
-					class="wheel"
-					style={`--c:${wall}`}
-					title={`${m.house_walls()} · ${m.house_custom_color()}`}>
-					<input
-						type="color"
-						use:syncColor={wall}
-						oninput={(event) => (wall = event.currentTarget.value)}
-						aria-label={`${m.house_walls()} · ${m.house_custom_color()}`} />
-				</label>
+		<div class="presets">
+			<div class="swatches" role="group" aria-label={m.house_palettes()}>
+				{#each PALETTES as palette (palette.id)}
+					<button
+						type="button"
+						class="swatch"
+						class:on={activePalette === palette.id}
+						style={`--w:${palette.wall};--t:${palette.trim}`}
+						aria-pressed={activePalette === palette.id}
+						aria-label={m[`house_palette_${palette.id}`]()}
+						title={m[`house_palette_${palette.id}`]()}
+						onclick={() => choosePalette(palette)}></button>
+				{/each}
 			</div>
-			<div class="color-row">
-				<span class="color-label">{m.house_trim()}</span>
-				<label
-					class="wheel"
-					style={`--c:${trim}`}
-					title={`${m.house_trim()} · ${m.house_custom_color()}`}>
-					<input
-						type="color"
-						use:syncColor={trim}
-						oninput={(event) => (trim = event.currentTarget.value)}
-						aria-label={`${m.house_trim()} · ${m.house_custom_color()}`} />
-				</label>
-			</div>
+			<button
+				type="button"
+				class="reset"
+				onclick={resetDesign}
+				title={m.house_reset()}
+				aria-label={m.house_reset()}>
+				<svg
+					viewBox="0 0 24 24"
+					width="16"
+					height="16"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="1.8"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+					aria-hidden="true">
+					<path d="M3 12a9 9 0 1 0 3-6.7" />
+					<path d="M3 4v5h5" />
+				</svg>
+			</button>
 		</div>
 	{/if}
 </div>
@@ -175,7 +255,7 @@
 		right: 14px;
 		display: flex;
 		flex-direction: column;
-		gap: 5px;
+		gap: 1px;
 		color: var(--txt-primary);
 		transition: opacity 0.25s ease;
 
@@ -183,7 +263,7 @@
 			top: 26px;
 			right: 34px;
 			left: auto;
-			width: clamp(280px, 28vw, 340px);
+			width: clamp(300px, 30vw, 360px);
 		}
 	}
 
@@ -197,7 +277,7 @@
 	.deck-head {
 		display: flex;
 		align-items: center;
-		justify-content: flex-end;
+		justify-content: space-between;
 		gap: 10px;
 	}
 
@@ -234,6 +314,13 @@
 		white-space: nowrap;
 	}
 
+	.head-actions {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+	}
+
+	.icon,
 	.reset {
 		position: relative;
 		flex: 0 0 auto;
@@ -251,10 +338,26 @@
 		touch-action: manipulation;
 		transition:
 			opacity 0.2s ease,
-			transform 0.35s ease;
+			transform 0.35s ease,
+			color 0.2s ease;
+	}
+
+	.icon:hover,
+	.reset:hover {
+		opacity: 1;
+	}
+
+	.icon.on {
+		opacity: 1;
+		color: #c4992f;
+	}
+
+	.reset:hover {
+		transform: rotate(-40deg);
 	}
 
 	/* 24 px of ink, 44 px of thumb: the pseudo-element takes the taps. */
+	.icon::before,
 	.reset::before {
 		content: '';
 		position: absolute;
@@ -262,11 +365,7 @@
 		border-radius: 50%;
 	}
 
-	.reset:hover {
-		opacity: 1;
-		transform: rotate(-40deg);
-	}
-
+	.icon:focus-visible,
 	.reset:focus-visible {
 		outline: 2px solid #c4992f;
 		outline-offset: 2px;
@@ -275,7 +374,7 @@
 
 	.range-row {
 		display: block;
-		margin-top: 1px;
+		margin-top: 3px;
 	}
 
 	.ticks {
@@ -362,81 +461,57 @@
 		border-radius: 4px;
 	}
 
-	.palette {
+	.presets {
 		display: flex;
 		align-items: center;
-		justify-content: flex-end;
-		gap: 22px;
+		justify-content: space-between;
+		gap: 4px;
 		margin-top: 2px;
 	}
 
-	.color-row {
+	.swatches {
 		display: flex;
 		align-items: center;
-		justify-content: flex-end;
-		gap: 9px;
 	}
 
-	.color-label {
-		font-size: 0.68rem;
-		font-weight: 650;
-		text-transform: uppercase;
-		letter-spacing: 0.14em;
-		color: var(--txt-primary);
-	}
-
-	.wheel {
+	.swatch {
 		position: relative;
-		display: block;
-		width: 28px;
-		height: 28px;
-		border-radius: 50%;
-		background: conic-gradient(
-			from 210deg,
-			#f16a6a,
-			#f2c14e,
-			#7bd88f,
-			#5aa9d6,
-			#b07be0,
-			#f16a6a
-		);
-		box-shadow:
-			inset 0 0 0 1px rgb(0 0 0 / 0.22),
-			0 1px 2px rgb(0 0 0 / 0.16);
+		flex: 0 0 auto;
+		width: 44px;
+		height: 44px;
+		padding: 0;
+		border: 0;
+		background: none;
 		cursor: pointer;
 		touch-action: manipulation;
+	}
+
+	.swatch::before {
+		content: '';
+		position: absolute;
+		inset: 11px;
+		border-radius: 50%;
+		background: var(--w);
+		box-shadow:
+			inset 0 0 0 3px var(--t),
+			0 0 0 1px rgb(0 0 0 / 0.2);
 		transition: transform 0.15s ease;
 	}
 
-	.wheel::after {
-		content: '';
-		position: absolute;
-		inset: 9px;
-		border-radius: 50%;
-		background: var(--c);
+	.swatch:hover::before {
+		transform: scale(1.1);
+	}
+
+	.swatch.on::before {
 		box-shadow:
-			0 0 0 2px color-mix(in oklab, var(--bg-primary) 85%, transparent),
-			0 1px 2px rgb(0 0 0 / 0.18);
+			inset 0 0 0 3px var(--t),
+			0 0 0 2px #c4992f;
 	}
 
-	.wheel:hover {
-		transform: scale(1.08);
-	}
-
-	.wheel:focus-within {
+	.swatch:focus-visible {
 		outline: 2px solid #c4992f;
-		outline-offset: 3px;
-	}
-
-	.wheel input {
-		position: absolute;
-		inset: -8px;
-		width: calc(100% + 16px);
-		height: calc(100% + 16px);
-		padding: 0;
-		border: 0;
-		opacity: 0;
-		cursor: pointer;
+		outline-offset: -6px;
+		border-radius: 50%;
 	}
 
 	.sr-only {
@@ -456,27 +531,23 @@
 			top: 8px;
 			left: 10px;
 			right: 10px;
-			gap: 3px;
-		}
-
-		.deck-head {
-			justify-content: space-between;
+			gap: 0;
 		}
 
 		.area {
 			font-size: 2.1rem;
 		}
 
-		.palette {
-			justify-content: flex-start;
-			gap: 20px;
+		.swatches {
+			margin-left: -8px;
 		}
 	}
 
 	@media (prefers-reduced-motion: reduce) {
 		.deck,
+		.icon,
 		.reset,
-		.wheel,
+		.swatch::before,
 		.ticks span {
 			transition: none;
 		}

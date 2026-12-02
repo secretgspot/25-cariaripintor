@@ -80,6 +80,11 @@
 		if (!current) return;
 		current.setTrimColor(trim);
 	});
+
+	/** PNG data URL of the current view, or null before the scene exists. */
+	export function snapshot() {
+		return scene?.snapshot() ?? null;
+	}
 </script>
 
 <div class="scene-wrap" aria-hidden="true">

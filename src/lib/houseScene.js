@@ -1282,10 +1282,38 @@ export function createHouseScene({
 		repaint(trimMat, hex);
 	}
 
+	/**
+	 * Render a frame and read it back in the same task, so the frame buffer is
+	 * still intact (`preserveDrawingBuffer` stays off). The house is composited
+	 * over the page background because a transparent PNG reads as a black
+	 * rectangle in most chat apps.
+	 */
+	function snapshot() {
+		if (!width || !height) return null;
+		// A share click can land mid-sweep; finish the reveal first so the PNG
+		// always shows the colour the visitor actually picked.
+		if (sweep !== sweepTarget) {
+			sweep = sweepTarget;
+			shared.uSweep.value = sweepTarget;
+		}
+		renderer.render(scene, camera);
+		const scale = Math.min(2, 1400 / Math.max(width, height));
+		const out = document.createElement('canvas');
+		out.width = Math.round(width * scale);
+		out.height = Math.round(height * scale);
+		const ctx = out.getContext('2d');
+		if (!ctx) return null;
+		ctx.fillStyle = themeValue > 0.5 ? '#0e1218' : '#eef4f9';
+		ctx.fillRect(0, 0, out.width, out.height);
+		ctx.drawImage(renderer.domElement, 0, 0, out.width, out.height);
+		return out.toDataURL('image/png');
+	}
+
 	const api = {
 		setArea,
 		setWallColor,
 		setTrimColor,
+		snapshot,
 		dispose
 	};
 

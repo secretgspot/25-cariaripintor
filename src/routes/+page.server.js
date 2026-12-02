@@ -30,6 +30,7 @@ export const actions = {
 		const name = clean(formData.get('name'));
 		const email = clean(formData.get('email'));
 		const body = clean(formData.get('message'));
+		const design = clean(formData.get('design')).slice(0, 400);
 
 		if (
 			!name ||
@@ -52,7 +53,7 @@ export const actions = {
 				to: VITE_GOOGLE_EMAIL,
 				replyTo: email,
 				subject: `Cariari Painter message from ${name}`,
-				text: `${name} <${email}>\n\n${body}`,
+				text: `${name} <${email}>\n\n${body}${design ? `\n\nDesign: ${design}` : ''}`,
 				html: `
 					<div style="font-family: 'Lato', Helvetica, Arial, sans-serif; font-size: 16px; line-height: 1.6; color: #333333;">
 						<h3 style="color: #000000; font-size: 20px; margin-bottom: 15px;">New message from the Cariari Painter contact form</h3>
@@ -63,6 +64,8 @@ export const actions = {
 						<div style="background-color: #f8f8f8; border: 1px solid #e0e0e0; padding: 15px; border-radius: 5px; margin-top: 15px; word-wrap: break-word;">
 							${safeBody}
 						</div>
+
+						${design ? `<p style="margin-top: 15px;"><strong>Design:</strong> ${escapeHtml(design)}</p>` : ''}
 
 						<p style="margin-top: 20px; font-size: 14px; color: #777777;">This message was sent via the contact form on your website.</p>
 					</div>

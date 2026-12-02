@@ -1,6 +1,8 @@
 <script>
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { track } from '#lib/analytics.js';
+	import { design, setArea, bandFor } from '#lib/houseDesign.svelte.js';
 
 	const SURFACE_TYPES = {
 		smooth: 1,
@@ -68,22 +70,31 @@
 		}
 	];
 
-	let surfaceArea = $state(140);
-	let selectedSize = $state('medium');
 	let showArea = $state(false);
 	let surface = $state('smooth');
 	let quality = $state('economy');
 	let weight = $state(metric ? 'liters' : 'gallons');
 	let currency = $state(metric ? 'colones' : 'dollars');
 
+	// The hero and the estimator share one house: changing either moves both.
+	const selectedSize = $derived(
+		SIZE_PRESETS.find((preset) => preset.area === design.area)?.id ?? null
+	);
+
 	const chooseSize = (preset) => {
-		surfaceArea = preset.area;
-		selectedSize = preset.id;
+		setArea(preset.area);
 	};
 
 	const adjustArea = (event) => {
-		surfaceArea = Number(event.currentTarget.value);
-		selectedSize = null;
+		setArea(event.currentTarget.value);
+	};
+
+	const trackArea = () => {
+		track('house_area', {
+			area: design.area,
+			band: bandFor(design.area).id,
+			source: 'estimator'
+		});
 	};
 
 	const toggleWeight = () => {
@@ -93,7 +104,7 @@
 		currency = currency === 'colones' ? 'dollars' : 'colones';
 	};
 
-	const area = $derived(Math.max(0, Number(surfaceArea) || 0));
+	const area = $derived(Math.max(0, Number(design.area) || 0));
 	const gallons = $derived(
 		((area * SURFACE_TYPES[surface]) / COVERAGE_M2_PER_GALLON) * COATS
 	);
@@ -127,7 +138,7 @@
 				<legend>{m.estimator_size()}</legend>
 				<p class="hint">{m.estimator_size_hint()}</p>
 				<div class="presets">
-					{#each SIZE_PRESETS as preset}
+					{#each SIZE_PRESETS as preset (preset.id)}
 						<button
 							type="button"
 							class="preset"
@@ -149,14 +160,15 @@
 				</button>
 				{#if showArea}
 					<label class="slider" id="area-control">
-						<span>{m.estimator_surface_area()}: <strong>{surfaceArea} m²</strong></span>
+						<span>{m.estimator_surface_area()}: <strong>{design.area} m²</strong></span>
 						<input
 							type="range"
 							min="10"
 							max="500"
 							step="10"
-							value={surfaceArea}
-							oninput={adjustArea} />
+							value={design.area}
+							oninput={adjustArea}
+							onchange={trackArea} />
 					</label>
 				{/if}
 			</fieldset>
@@ -164,7 +176,7 @@
 			<fieldset class="group">
 				<legend>{m.estimator_surface_type()}</legend>
 				<div class="options">
-					{#each SURFACE_OPTIONS as option}
+					{#each SURFACE_OPTIONS as option (option.id)}
 						<label class="option" class:active={surface === option.id}>
 							<input
 								type="radio"
@@ -183,7 +195,7 @@
 			<fieldset class="group">
 				<legend>{m.estimator_paint_quality()}</legend>
 				<div class="options">
-					{#each QUALITY_OPTIONS as option}
+					{#each QUALITY_OPTIONS as option (option.id)}
 						<label class="option" class:active={quality === option.id}>
 							<input
 								type="radio"
@@ -238,7 +250,7 @@
 
 		<aside class="outputs" aria-live="polite">
 			<h3>
-				<span>{surfaceArea}</span>
+				<span>{design.area}</span>
 				<small>{m.estimator_unit_m2()}</small>
 			</h3>
 
@@ -268,6 +280,7 @@
 				</span>
 			</button>
 		</aside>
+	</div>
 </section>
 
 <style>
@@ -392,7 +405,7 @@
 		font-size: 0.75rem;
 		color: var(--txt-secondary);
 
-		> strong {
+		span strong {
 			color: var(--txt-primary);
 		}
 

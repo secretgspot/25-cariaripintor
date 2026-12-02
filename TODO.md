@@ -77,26 +77,30 @@ Status: `[ ]` open · `[~]` in progress · `[x]` done
 
 ## 3. Add — product value
 
-- [ ] **A1 — Carry the design into the quote** ⭐
+- [x] **A1 — Carry the design into the quote** ⭐
       Pass `area` + `wall` + `trim` into `Estimator` and `Contact` (shared
       `houseDesign.svelte.js`). Turns the hero into a funnel. **M / high value**
-- [ ] **A2 — Shareable design link** (`#a=220&w=e8dcc8&t=ffffff`). Also solves
+- [x] **A2 — Shareable design link** (`#a=220&w=e8dcc8&t=ffffff`). Also solves
       I3. **S–M**
-- [ ] **A3 — "Send this to us" snapshot**
+      The deck copies and shares this link, but the address bar is left alone:
+      gtag wraps `history.replaceState`, so every live URL update trips
+      SvelteKit's dev-only `history_api_conflict` warning.
+- [x] **A3 — "Send this to us" snapshot**
       `canvas.toDataURL()` on a manual render → WhatsApp / mailto with the
       painted façade. **M / high value**
-- [ ] **A4 — Finish selector** (Mate / Satinado / Texturizado) — the shader
-      already has `uGloss` and `bumpScale`. **M**
-- [ ] **A5 — Instrument interactions** GA4 events for area bands and colour
+- [ ] **A4 — Finish selector** — dropped: the deck now holds six palette
+      swatches plus reset in one row, and three finish chips of the same size do
+      not fit on that line at any deck width. The shader keeps its single
+      satin profile.
+- [x] **A5 — Instrument interactions** GA4 events for area bands and colour
       picks. **S / medium value**
-- [ ] **A6 — Tests** Vitest over `clampArea` + style bands (extract to a plain
-      module), Playwright smoke that the canvas is non-blank. **S–M**
-- [ ] **A7 — Reduced-motion freeze** — ship the reduced-motion half of I1 on
-      its own if the full on-demand loop feels invasive. **S**
+- [ ] **A6 — Tests** — skipped on purpose: no test suite in this project.
+- [x] **A7 — Reduced-motion freeze** — shipped with I1: the loop runs a single
+      frame and never schedules another. **S**
 
 ---
 
 ## Deliberately not doing
 
-Presets / colour palettes, a "Paint All" button, drag-to-orbit, and an
-instruction hint in the deck — all removed on purpose earlier.
+A "Paint All" button, drag-to-orbit, and an instruction hint in the deck — all
+removed on purpose earlier. Palette presets are in (the deck's swatch row).
