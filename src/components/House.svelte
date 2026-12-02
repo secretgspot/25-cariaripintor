@@ -19,6 +19,8 @@
 	let area = $state(DEFAULT_AREA);
 	let wall = $state(DEFAULT_WALL);
 	let trim = $state(DEFAULT_TRIM);
+	let booted = $state(false);
+	let sceneFailed = $state(false);
 
 	const progress = $derived(((area - MIN_AREA) / (MAX_AREA - MIN_AREA)) * 100);
 	const band = $derived(
@@ -43,16 +45,25 @@
 		} catch {
 			// Private mode and storage-denied contexts keep the defaults.
 		}
+		// The server cannot know the stored design, so the deck stays hidden
+		// until this first read lands instead of flashing the defaults.
+		booted = true;
 	});
 
+	// Dragging the slider fires on every step; write once the design settles
+	// rather than three synchronous `setItem` calls per pixel.
 	$effect(() => {
-		try {
-			localStorage.setItem('cariari.house.area.v2', String(area));
-			localStorage.setItem('cariari.house.wall.v2', wall);
-			localStorage.setItem('cariari.house.trim.v2', trim);
-		} catch {
-			// Storage is optional.
-		}
+		const design = { area, wall, trim };
+		const id = setTimeout(() => {
+			try {
+				localStorage.setItem('cariari.house.area.v2', String(design.area));
+				localStorage.setItem('cariari.house.wall.v2', design.wall);
+				localStorage.setItem('cariari.house.trim.v2', design.trim);
+			} catch {
+				// Storage is optional.
+			}
+		}, 250);
+		return () => clearTimeout(id);
 	});
 
 	// The colour value is applied from state rather than rendered on the server:
@@ -74,11 +85,11 @@
 	}
 </script>
 
-<HouseCanvas {area} {wall} {trim} />
+<HouseCanvas bind:failed={sceneFailed} {area} {wall} {trim} />
 
-<div class="deck">
+<div class="deck" class:boot={!booted}>
 	<div class="deck-head">
-		<div class="readout" aria-live="polite">
+		<div class="readout">
 			<span class="area">{area}</span>
 			<span class="unit">{m.estimator_unit_m2()}</span>
 			<span class="rooms">{rooms === 1 ? m.house_room() : m.house_rooms({ count: rooms })}</span>
@@ -123,34 +134,36 @@
 		{/each}
 	</div>
 
-	<div class="palette">
-		<div class="color-row">
-			<span class="color-label">{m.house_walls()}</span>
-			<label
-				class="wheel"
-				style={`--c:${wall}`}
-				title={`${m.house_walls()} · ${m.house_custom_color()}`}>
-				<input
-					type="color"
-					use:syncColor={wall}
-					oninput={(event) => (wall = event.currentTarget.value)}
-					aria-label={`${m.house_walls()} · ${m.house_custom_color()}`} />
-			</label>
+	{#if !sceneFailed}
+		<div class="palette">
+			<div class="color-row">
+				<span class="color-label">{m.house_walls()}</span>
+				<label
+					class="wheel"
+					style={`--c:${wall}`}
+					title={`${m.house_walls()} · ${m.house_custom_color()}`}>
+					<input
+						type="color"
+						use:syncColor={wall}
+						oninput={(event) => (wall = event.currentTarget.value)}
+						aria-label={`${m.house_walls()} · ${m.house_custom_color()}`} />
+				</label>
+			</div>
+			<div class="color-row">
+				<span class="color-label">{m.house_trim()}</span>
+				<label
+					class="wheel"
+					style={`--c:${trim}`}
+					title={`${m.house_trim()} · ${m.house_custom_color()}`}>
+					<input
+						type="color"
+						use:syncColor={trim}
+						oninput={(event) => (trim = event.currentTarget.value)}
+						aria-label={`${m.house_trim()} · ${m.house_custom_color()}`} />
+				</label>
+			</div>
 		</div>
-		<div class="color-row">
-			<span class="color-label">{m.house_trim()}</span>
-			<label
-				class="wheel"
-				style={`--c:${trim}`}
-				title={`${m.house_trim()} · ${m.house_custom_color()}`}>
-				<input
-					type="color"
-					use:syncColor={trim}
-					oninput={(event) => (trim = event.currentTarget.value)}
-					aria-label={`${m.house_trim()} · ${m.house_custom_color()}`} />
-			</label>
-		</div>
-	</div>
+	{/if}
 </div>
 
 <style>
@@ -164,6 +177,7 @@
 		flex-direction: column;
 		gap: 5px;
 		color: var(--txt-primary);
+		transition: opacity 0.25s ease;
 
 		@media (min-width: 769px) {
 			top: 26px;
@@ -171,6 +185,13 @@
 			left: auto;
 			width: clamp(280px, 28vw, 340px);
 		}
+	}
+
+	/* Until the stored design has been read, the deck stays invisible so the
+	   server-rendered defaults never flash before the real values arrive. */
+	.deck.boot {
+		opacity: 0;
+		pointer-events: none;
 	}
 
 	.deck-head {
@@ -214,6 +235,7 @@
 	}
 
 	.reset {
+		position: relative;
 		flex: 0 0 auto;
 		display: grid;
 		place-items: center;
@@ -226,9 +248,18 @@
 		color: var(--txt-primary);
 		opacity: 0.5;
 		cursor: pointer;
+		touch-action: manipulation;
 		transition:
 			opacity 0.2s ease,
 			transform 0.35s ease;
+	}
+
+	/* 24 px of ink, 44 px of thumb: the pseudo-element takes the taps. */
+	.reset::before {
+		content: '';
+		position: absolute;
+		inset: -10px;
+		border-radius: 50%;
 	}
 
 	.reset:hover {
@@ -373,6 +404,7 @@
 			inset 0 0 0 1px rgb(0 0 0 / 0.22),
 			0 1px 2px rgb(0 0 0 / 0.16);
 		cursor: pointer;
+		touch-action: manipulation;
 		transition: transform 0.15s ease;
 	}
 
@@ -398,9 +430,9 @@
 
 	.wheel input {
 		position: absolute;
-		inset: 0;
-		width: 100%;
-		height: 100%;
+		inset: -8px;
+		width: calc(100% + 16px);
+		height: calc(100% + 16px);
 		padding: 0;
 		border: 0;
 		opacity: 0;
@@ -442,6 +474,7 @@
 	}
 
 	@media (prefers-reduced-motion: reduce) {
+		.deck,
 		.reset,
 		.wheel,
 		.ticks span {

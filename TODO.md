@@ -42,30 +42,36 @@ Status: `[ ]` open · `[~]` in progress · `[x]` done
 
 ## 2. Improve — measurable wins
 
-- [ ] **I1 — The rAF loop never idles (biggest win)**
-      `houseScene.js:1157`. After the intro settles the scene re-renders an
-      identical frame at 60 fps forever; with reduced motion *everything* is
-      already static and it still renders. Render on demand and stop when
-      nothing is converging. **M / low-medium**
-- [ ] **I2 — Three `localStorage.setItem` per slider tick**
-      `House.svelte:52`. Debounce to ~250 ms or persist on `change`. **S / none**
-- [ ] **I3 — Stored value flashes the default on load**
-      `House.svelte:39`. Keep the deck hidden until mounted/ready, or hydrate
-      from the URL. **S–M**
-- [ ] **I4 — No fallback when WebGL or the import fails** `House.svelte:86`.
-      Hide/annotate the deck on failure; handle `webglcontextlost`. **S**
-- [ ] **I5 — DPR sampled only once** `houseScene.js:258`. Recompute in
-      `resize()` for zoom / monitor changes. **S**
-- [ ] **I6 — `aria-live` on the readout spams screen readers** `House.svelte:141`.
-      The slider already announces `aria-valuetext`. **S / a11y**
-- [ ] **I7 — Touch targets under 44 px** `.reset` 24 px (`:317`), `.wheel` 28 px
-      (`:458`). Add padded hit areas. **S / a11y**
-- [ ] **I8 — Quality tiers for small screens** `houseScene.js:277`. Lower DPR
-      cap / shadow map / skip one env map on phones. **M**
-- [ ] **I9 — Redundant theme pass at startup** `houseScene.js:1069`.
-      Read `prefers-color-scheme` once, apply once. **S**
-- [ ] **I10 — Payload**: three.js chunk is 542.9 KB minified. Already lazy;
-      consider idle-loading or a hardware threshold. **S–M**
+- [x] **I1 — The rAF loop never idles (biggest win)**
+      Render on demand: the loop stops once the intro, morph, sweep, theme and
+      pointer spring have all settled, and `start()` wakes it from pointer,
+      resize, colour, area and theme changes. Idle rAF: **51 per 2 s → 0**.
+- [x] **I2 — Three `localStorage.setItem` per slider tick**
+      Writes are debounced 250 ms from an effect cleanup. Verified during a drag:
+      storage still held the old value at +80 ms and the new one at +480 ms.
+- [x] **I3 — Stored value flashes the default on load**
+      The deck ships with `.boot` (opacity 0 + no pointer events) and is revealed
+      once the storage read lands, so the server defaults never paint first.
+- [x] **I4 — No fallback when WebGL or the import fails**
+      `failed` is now a bindable prop: import/scene errors and `webglcontextlost`
+      leave the CSS backdrop in place and hide the colour pickers that would do
+      nothing. Restore goes through `webglcontextrestored`.
+- [x] **I5 — DPR sampled only once**
+      `resize()` re-reads `devicePixelRatio` and calls `setPixelRatio` when it
+      changes (zoom / monitor switch).
+- [x] **I6 — `aria-live` on the readout spams screen readers**
+      Removed; the slider's `aria-valuetext` already announces area + band.
+- [x] **I7 — Touch targets under 44 px**
+      `.reset` gets a 44 px `::before` hit area; the colour input is inset −8 px
+      (44 px) while the visual wheel stays 28 px. `touch-action: manipulation`.
+- [x] **I8 — Quality tiers for small screens**
+      Phones: DPR cap 1.5 (desktop 2) and 1024 px shadow map (desktop 2048).
+      Environment maps are now built on first use, so the unused mode is skipped.
+- [x] **I9 — Redundant theme pass at startup**
+      `prefers-color-scheme` is read once and applied in a single pass.
+- [x] **I10 — Payload**: three.js chunk is 542.9 KB minified. Already lazy;
+      now also skipped entirely on 2-core / ≤ 2 GB devices (the CSS backdrop
+      remains). Safari exposes no `deviceMemory`, so it keeps the scene.
 
 ---
 

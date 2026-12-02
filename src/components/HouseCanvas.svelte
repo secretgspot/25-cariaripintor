@@ -1,11 +1,21 @@
 <script>
 	import { untrack } from 'svelte';
 
-	let { area, wall, trim } = $props();
+	let { area, wall, trim, failed = $bindable(false) } = $props();
 
 	let canvasEl = $state.raw(null);
 	let scene = $state.raw(null);
 	let ready = $state(false);
+
+	// The hero is decoration, so a device that would struggle with WebGL keeps
+	// the painted backdrop instead of paying for a 180 KB (gzip) download it
+	// cannot animate comfortably. `deviceMemory` is Chromium-only; Safari and
+	// Firefox report nothing and fall through to loading the scene.
+	function gpuCapable() {
+		const cores = navigator.hardwareConcurrency ?? 8;
+		const memory = navigator.deviceMemory ?? 8;
+		return cores > 2 || memory > 2;
+	}
 
 	// Three.js is loaded only where there is a canvas, so the server render and
 	// the initial HTML stay free of the WebGL payload. The scene owns WebGL;
@@ -13,6 +23,13 @@
 	$effect(() => {
 		const canvas = canvasEl;
 		if (!canvas) return;
+
+		failed = false;
+
+		if (!gpuCapable()) {
+			failed = true;
+			return;
+		}
 
 		let cancelled = false;
 		let instance = null;
@@ -33,6 +50,9 @@
 				scene = instance;
 			})
 			.catch((error) => {
+				// No WebGL (blocked, software-only, context lost at creation):
+				// keep the CSS backdrop and let the deck hide the dead controls.
+				failed = true;
 				console.warn('The 3D house could not start; the painted backdrop remains.', error);
 			});
 

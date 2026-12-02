@@ -18,6 +18,10 @@ import * as THREE from 'three';
 const SWEEP_SPEED = 0.82;
 const SWEEP_MAX = 1.14;
 
+// Camera parallax limits, in radians: ±1.5° yaw, ±3° pitch.
+const AIM_YAW = 0.0262;
+const AIM_PITCH = 0.0524;
+
 // Horizontal reveal wave, in world X, shared by every painted material.
 const PAINT_CHUNK = /* glsl */ `
 	float sx = clamp((vPaintWorld.x - uSweepBounds.x) / max(uSweepBounds.y - uSweepBounds.x, 0.001), 0.0, 1.0);
@@ -280,6 +284,10 @@ export function createHouseScene({
 	const reduced =
 		typeof matchMedia === 'function' &&
 		matchMedia('(prefers-reduced-motion: reduce)').matches;
+	const smallScreen = window.matchMedia('(max-width: 768px)').matches;
+	// Phones get a lower pixel cap: the scene is decorative and a full 2×
+	// buffer on a high-density panel is invisible at this size.
+	const maxDpr = smallScreen ? 1.5 : 2;
 
 	const renderer = new THREE.WebGLRenderer({
 		canvas,
@@ -288,7 +296,7 @@ export function createHouseScene({
 		powerPreference: 'high-performance'
 	});
 	renderer.setClearColor(0x000000, 0);
-	renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+	renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
 	renderer.outputColorSpace = THREE.SRGBColorSpace;
 	renderer.toneMapping = THREE.ACESFilmicToneMapping;
 	renderer.toneMappingExposure = LIGHT.exposure;
@@ -307,7 +315,7 @@ export function createHouseScene({
 	sun.position.set(-14, 18, 10);
 	sun.target.position.set(0, 2, 0);
 	sun.castShadow = true;
-	const shadowSize = window.matchMedia('(max-width: 768px)').matches ? 1024 : 2048;
+	const shadowSize = smallScreen ? 1024 : 2048;
 	sun.shadow.mapSize.set(shadowSize, shadowSize);
 	sun.shadow.bias = -0.00045;
 	sun.shadow.normalBias = 0.026;
@@ -1041,19 +1049,18 @@ export function createHouseScene({
 		return rt;
 	}
 
-	envLight = buildEnv(false);
-	envDark = buildEnv(true);
+	// Built on first use: the other mode's map is only needed once the visitor's
+	// system theme actually changes, so the common case skips one PMREM pass.
+	function envFor(dark) {
+		if (dark) return (envDark ??= buildEnv(true));
+		return (envLight ??= buildEnv(false));
+	}
 
 	function applyEnvironment(dark) {
 		if (environmentDark === dark) return;
 		environmentDark = dark;
-		scene.environment = dark ? envDark.texture : envLight.texture;
+		scene.environment = envFor(dark).texture;
 	}
-
-	applyEnvironment(
-		typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches
-	);
-	applyTheme(0);
 
 	// ------------------------------------------------------------- listeners
 	// The camera leans toward the cursor across the whole hero, including over
@@ -1061,11 +1068,13 @@ export function createHouseScene({
 	const onWindowMove = (event) => {
 		pointer.x = (event.clientX / window.innerWidth) * 2 - 1;
 		pointer.y = (event.clientY / window.innerHeight) * 2 - 1;
+		start();
 	};
 
 	const onPointerLeave = () => {
 		pointer.x = 0;
 		pointer.y = 0;
+		start();
 	};
 
 	window.addEventListener('pointermove', onWindowMove, { passive: true });
@@ -1077,9 +1086,10 @@ export function createHouseScene({
 	const onThemeChange = (event) => {
 		themeTarget = event.matches ? 1 : 0;
 		applyEnvironment(event.matches);
+		start();
 	};
 	media?.addEventListener?.('change', onThemeChange);
-	if (media?.matches) themeTarget = 1;
+	themeTarget = media?.matches ? 1 : 0;
 	themeValue = themeTarget;
 	applyTheme(themeValue);
 	applyEnvironment(themeTarget > 0.5);
@@ -1089,9 +1099,12 @@ export function createHouseScene({
 		const rect = stage.getBoundingClientRect();
 		const w = Math.max(1, Math.round(rect.width));
 		const h = Math.max(1, Math.round(rect.height));
-		if (w === width && h === height) return;
+		const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+		const dprChanged = renderer.getPixelRatio() !== dpr;
+		if (w === width && h === height && !dprChanged) return;
 		width = w;
 		height = h;
+		renderer.setPixelRatio(dpr);
 		renderer.setSize(w, h, false);
 		camera.aspect = w / h;
 		camera.updateProjectionMatrix();
@@ -1128,15 +1141,27 @@ export function createHouseScene({
 	}
 	document.addEventListener('visibilitychange', onVisibility);
 
+	// Three.js reinitialises its own GPU state after the context comes back;
+	// the loop only has to stop on loss and wake again on restore.
+	const onContextLost = () => stop();
+	const onContextRestored = () => {
+		if (visible && !document.hidden) start();
+		else renderOnce();
+	};
+	canvas.addEventListener('webglcontextlost', onContextLost);
+	canvas.addEventListener('webglcontextrestored', onContextRestored);
+
 	function step(dt) {
 		// Camera parallax: damped spring, never more than ±1.5° yaw / ±3° pitch.
 		// The yaw sway is intentionally tiny so the house never reads as rotated
 		// away from the straight-on elevation.
 		if (!reduced) {
-			const targetYaw = pointer.x * 0.0262;
-			const targetPitch = -pointer.y * 0.0524;
-			rig.yaw = damp(rig.yaw, targetYaw, 4.2, dt);
-			rig.pitch = damp(rig.pitch, targetPitch, 4.2, dt);
+			const aimYaw = pointer.x * AIM_YAW;
+			const aimPitch = -pointer.y * AIM_PITCH;
+			rig.yaw = damp(rig.yaw, aimYaw, 4.2, dt);
+			rig.pitch = damp(rig.pitch, aimPitch, 4.2, dt);
+			if (Math.abs(rig.yaw - aimYaw) < 0.00005) rig.yaw = aimYaw;
+			if (Math.abs(rig.pitch - aimPitch) < 0.00005) rig.pitch = aimPitch;
 		}
 
 		// Area morph.
@@ -1171,6 +1196,20 @@ export function createHouseScene({
 		placeCamera();
 	}
 
+	// True once every animated value has reached its target. The loop renders
+	// the final frame and then stops, so an idle hero costs no GPU time.
+	// Pointer, size, colour and theme changes wake it again via `start()`.
+	function settled() {
+		if (intro < 1 || sweep !== sweepTarget) return false;
+		if (Math.abs(themeValue - themeTarget) > 0.0005) return false;
+		if (Math.abs(targetT - currentT) > 0.0004) return false;
+		if (reduced) return true;
+		return (
+			Math.abs(rig.yaw - pointer.x * AIM_YAW) < 0.00005 &&
+			Math.abs(rig.pitch + pointer.y * AIM_PITCH) < 0.00005
+		);
+	}
+
 	function frame(now) {
 		raf = 0;
 		if (!running || disposed) return;
@@ -1186,11 +1225,15 @@ export function createHouseScene({
 			ready = true;
 			onReady?.();
 		}
+		if (settled()) {
+			running = false;
+			return;
+		}
 		raf = requestAnimationFrame(frame);
 	}
 
 	function start() {
-		if (running || disposed) return;
+		if (running || disposed || !visible || document.hidden) return;
 		running = true;
 		last = performance.now();
 		raf = requestAnimationFrame(frame);
@@ -1211,6 +1254,7 @@ export function createHouseScene({
 			currentT = next;
 			applyLayout(currentT);
 		}
+		start();
 	}
 
 	function repaint(material, hex) {
@@ -1227,6 +1271,7 @@ export function createHouseScene({
 			sweep = SWEEP_MAX;
 			sweepTarget = SWEEP_MAX;
 		}
+		start();
 	}
 
 	function setWallColor(hex) {
@@ -1268,6 +1313,8 @@ export function createHouseScene({
 		resizeObserver.disconnect();
 		intersectionObserver.disconnect();
 		document.removeEventListener('visibilitychange', onVisibility);
+		canvas.removeEventListener('webglcontextlost', onContextLost);
+		canvas.removeEventListener('webglcontextrestored', onContextRestored);
 		media?.removeEventListener?.('change', onThemeChange);
 		window.removeEventListener('pointermove', onWindowMove);
 		window.removeEventListener('blur', onPointerLeave);
