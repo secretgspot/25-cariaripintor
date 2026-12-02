@@ -18,17 +18,32 @@ import * as THREE from 'three';
 const SWEEP_SPEED = 0.82;
 const SWEEP_MAX = 1.14;
 
+// Horizontal reveal wave, in world X, shared by every painted material.
+const PAINT_CHUNK = /* glsl */ `
+	float sx = clamp((vPaintWorld.x - uSweepBounds.x) / max(uSweepBounds.y - uSweepBounds.x, 0.001), 0.0, 1.0);
+	float front = uSweep;
+	float reveal = 1.0 - smoothstep(front - 0.1, front + 0.005, sx);
+	float wet = smoothstep(front - 0.13, front - 0.01, sx) * (1.0 - smoothstep(front - 0.01, front + 0.03, sx));
+	wet *= smoothstep(0.02, 0.07, front) * (1.0 - smoothstep(0.97, 1.08, front));
+`;
+
+/**
+ * Both palettes describe the same set of surfaces, one value per mode.
+ * `applyTheme` walks this table: hex strings are converted to `THREE.Color`s
+ * once (below), numbers are interpolated directly. Adding a themed surface
+ * means adding one key here, not three parallel declarations.
+ */
 const LIGHT = {
 	hemiSky: '#dbe8fb',
 	hemiGround: '#a89a83',
-	hemi: 0.62,
+	hemiI: 0.62,
 	sun: '#fff2d8',
 	sunI: 2.35,
 	rim: '#ffd9a2',
 	rimI: 1.1,
 	fill: '#d8e6ff',
 	fillI: 0.45,
-	env: 1.05,
+	envI: 1.05,
 	exposure: 0.94,
 	glassEmissive: '#dceaf3',
 	glassEmissiveI: 0.46,
@@ -37,24 +52,27 @@ const LIGHT = {
 	pad: '#dcd5c6',
 	padOpacity: 0.45,
 	roof: '#3e4448',
+	roofRough: 0.72,
 	stone: '#cfc8b8',
 	drive: '#bdb7a9',
 	plant: '#5f7f4c',
 	trunk: '#5d4838',
-	entry: 0.0
+	contact: 0.42,
+	lampI: 0,
+	entryI: 0
 };
 
 const DARK = {
 	hemiSky: '#3d5c88',
 	hemiGround: '#0b0c0f',
-	hemi: 0.72,
+	hemiI: 0.72,
 	sun: '#bed3ff',
 	sunI: 1.55,
 	rim: '#ffc079',
 	rimI: 2.1,
 	fill: '#253f6b',
 	fillI: 0.6,
-	env: 0.5,
+	envI: 0.5,
 	exposure: 1.12,
 	glassEmissive: '#ffb066',
 	glassEmissiveI: 0.72,
@@ -63,11 +81,14 @@ const DARK = {
 	pad: '#1a1f26',
 	padOpacity: 0.7,
 	roof: '#1c2024',
+	roofRough: 0.65,
 	stone: '#464c53',
 	drive: '#2f353b',
 	plant: '#496843',
 	trunk: '#443830',
-	entry: 1.0
+	contact: 0.62,
+	lampI: 1.6,
+	entryI: 3.2
 };
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -78,6 +99,18 @@ const smoothstep = (x, a, b) => {
 };
 const damp = (current, target, lambda, dt) =>
 	lerp(current, target, 1 - Math.exp(-lambda * dt));
+
+// Built once, from whichever palette keys are hex strings.
+const lightColors = {};
+const darkColors = {};
+for (const [key, value] of Object.entries(LIGHT)) {
+	if (typeof value !== 'string') continue;
+	lightColors[key] = new THREE.Color(value);
+	darkColors[key] = new THREE.Color(DARK[key]);
+}
+
+const mixColor = (target, key, k) => target.copy(lightColors[key]).lerp(darkColors[key], k);
+const mixNumber = (key, k) => lerp(LIGHT[key], DARK[key], k);
 
 function mulberry(seed) {
 	let a = seed >>> 0;
@@ -302,18 +335,29 @@ export function createHouseScene({
 		uEdgeGlow: { value: 0.3 }
 	};
 
+	// ---------------------------------------------------------- runtime state
+	// Every mutable scalar shared by the render loop, the camera fitter, the
+	// theme crossfade and the paint wave. They live here, up front, so no
+	// function can read a `let` before initialisation however the file is
+	// reordered later.
+	let disposed = false;
+	let ready = false;
+	let intro = reduced ? 1 : 0;
+	let radius = 20.5;
+	let cover = 1;
+
+	let width = 0;
+	let height = 0;
+	let visible = true;
+	let running = false;
+	let raf = 0;
+	let last = performance.now();
+
 	let sweep = 1;
 	let sweepTarget = 1;
 
-	function paintChunk() {
-		return `
-			float sx = clamp((vPaintWorld.x - uSweepBounds.x) / max(uSweepBounds.y - uSweepBounds.x, 0.001), 0.0, 1.0);
-			float front = uSweep;
-			float reveal = 1.0 - smoothstep(front - 0.1, front + 0.005, sx);
-			float wet = smoothstep(front - 0.13, front - 0.01, sx) * (1.0 - smoothstep(front - 0.01, front + 0.03, sx));
-			wet *= smoothstep(0.02, 0.07, front) * (1.0 - smoothstep(0.97, 1.08, front));
-		`;
-	}
+	let themeTarget = 0;
+	let themeValue = 0;
 
 	function patchPaintMaterial(material) {
 		material.onBeforeCompile = (shader) => {
@@ -349,7 +393,7 @@ export function createHouseScene({
 				.replace(
 					'#include <color_fragment>',
 					`#include <color_fragment>
-					${paintChunk()}
+					${PAINT_CHUNK}
 					vec3 coat = mix(uPaintPrev, uPaintColor, reveal);
 					// Dust and rain streaks collect near grade.
 					float grime = smoothstep(0.05, 2.1, vPaintWorld.y);
@@ -369,6 +413,14 @@ export function createHouseScene({
 		};
 	}
 
+	// ---------------------------------------------------------------- recipes
+	// Everything created below is registered here so `dispose()` can release it.
+	const recipes = { geometries: new Set(), materials: new Set(), textures: new Set() };
+	const track = (tex) => {
+		recipes.textures.add(tex);
+		return tex;
+	};
+
 	function makePaintMaterial(kind, hex) {
 		const uPaintColor = { value: new THREE.Color(hex) };
 		const uPaintPrev = { value: new THREE.Color(hex) };
@@ -386,13 +438,7 @@ export function createHouseScene({
 		return material;
 	}
 
-	// ---------------------------------------------------------------- recipes
-	const recipes = { geometries: new Set(), materials: new Set(), textures: new Set() };
-	const track = (tex) => {
-		recipes.textures.add(tex);
-		return tex;
-	};
-
+	// ---------------------------------------------------------------- materials
 	const stuccoTex = track(makeStuccoTexture());
 	const radialTex = track(makeRadialTexture());
 	const contactTex = track(makeContactTexture());
@@ -523,36 +569,31 @@ export function createHouseScene({
 		setBox(mesh, w, h, d, x, y, z);
 		mesh.castShadow = opts.cast ?? true;
 		mesh.receiveShadow = opts.receive ?? true;
-		mesh.userData.paintable =
-			opts.paint ?? (material === wallMat || material === trimMat);
 		parent.add(mesh);
 		return mesh;
 	}
 
 	// Roof sandwich: a painted fascia band with a dark cap above it.
-	function roofSlab(parent, fascia, cap) {
-		return { fascia, cap };
-	}
-
 	function makeRoofPair(parent) {
-		const fascia = box(parent, trimMat, 1, 0.26, 1, 0, 0, 0, { paint: true });
-		const cap = box(parent, roofMat, 1, 0.1, 1, 0, 0.17, 0, { paint: false });
-		return roofSlab(parent, fascia, cap);
+		return {
+			fascia: box(parent, trimMat, 1, 0.26, 1, 0, 0, 0),
+			cap: box(parent, roofMat, 1, 0.1, 1, 0, 0.17, 0)
+		};
 	}
 
 	const plinth = box(house, plinthMat, 1, 0.22, 1, 0, 0.11, 0);
-	const mainWall = box(house, wallMat, 1, 1, 1, 0, 0, 0, { paint: true });
+	const mainWall = box(house, wallMat, 1, 1, 1, 0, 0, 0);
 	const mainRoof = makeRoofPair(house);
 
 	// Garage / service wing on the left.
-	const garage = box(house, wallMat, 1, 1, 1, 0, 0, 0, { paint: true });
+	const garage = box(house, wallMat, 1, 1, 1, 0, 0, 0);
 	const garageRoof = makeRoofPair(house);
 
 	// Upper storey is built at its own origin and scaled vertically so the
 	// house genuinely grows from a one-storey casita into a two-storey home.
 	const upper = new THREE.Group();
 	house.add(upper);
-	const upperWall = box(upper, wallMat, 1, 1, 1, 0, 0, 0, { paint: true });
+	const upperWall = box(upper, wallMat, 1, 1, 1, 0, 0, 0);
 	const upperRoof = makeRoofPair(upper);
 
 	// ------------------------------------------------------------- window kit
@@ -561,16 +602,11 @@ export function createHouseScene({
 
 		// The wall is solid, so the "reveal" is a shallow dark box laid over the
 		// stucco. It reads as the shadowed depth of the opening.
-		box(group, darkMat, width + 0.2, height + 0.2, 0.09, 0, 0, 0.005, {
-			cast: false,
-			paint: false
-		});
+		box(group, darkMat, width + 0.2, height + 0.2, 0.09, 0, 0, 0.005, { cast: false });
 
-		const glass = box(group, glassMat, width - 0.02, height - 0.02, 0.015, 0, 0, 0.058, {
-			cast: false,
-			paint: false
+		box(group, glassMat, width - 0.02, height - 0.02, 0.015, 0, 0, 0.058, {
+			cast: false
 		});
-		glass.userData.solid = true;
 
 		// Slim anodised frame sits inside the painted surround.
 		const inn = 0.055;
@@ -582,7 +618,7 @@ export function createHouseScene({
 			[inn, height - inn * 2, 0.05, width / 2 - inn / 2, 0, fz]
 		];
 		for (const [w, h, d, x, y, pz] of inner) {
-			box(group, darkMat, w, h, d, x, y, pz, { cast: false, paint: false });
+			box(group, darkMat, w, h, d, x, y, pz, { cast: false });
 		}
 
 		// Painted surround: the crisp architectural band around the opening.
@@ -596,28 +632,29 @@ export function createHouseScene({
 			[band, height, depth, width / 2 + band / 2, 0, z]
 		];
 		for (const [w, h, d, x, y, pz] of parts) {
-			box(group, trimMat, w, h, d, x, y, pz, { paint: true });
+			box(group, trimMat, w, h, d, x, y, pz);
 		}
 
 		for (let i = 1; i < cols; i++) {
 			const x = -width / 2 + (width / cols) * i;
-			box(group, darkMat, 0.032, height - inn * 2, 0.045, x, 0, fz + 0.005, {
-				cast: false,
-				paint: false
-			});
+			box(group, darkMat, 0.032, height - inn * 2, 0.045, x, 0, fz + 0.005, { cast: false });
 		}
 		for (let i = 1; i < rows; i++) {
 			const y = -height / 2 + (height / rows) * i;
-			box(group, darkMat, width - inn * 2, 0.032, 0.045, 0, y, fz + 0.005, {
-				cast: false,
-				paint: false
-			});
+			box(group, darkMat, width - inn * 2, 0.032, 0.045, 0, y, fz + 0.005, { cast: false });
 		}
 
 		// Sill reads as a shadow line against the stucco.
-		box(group, trimMat, width + band * 2 + 0.14, 0.08, 0.24, 0, -height / 2 - band - 0.04, z + 0.02, {
-			paint: true
-		});
+		box(
+			group,
+			trimMat,
+			width + band * 2 + 0.14,
+			0.08,
+			0.24,
+			0,
+			-height / 2 - band - 0.04,
+			z + 0.02
+		);
 		return group;
 	}
 
@@ -629,13 +666,10 @@ export function createHouseScene({
 	// Entry door: dark fluted leaf with a slim brass pull.
 	const door = new THREE.Group();
 	house.add(door);
-	box(door, darkMat, 1.12, 2.32, 0.09, 0, 1.16, 0.03, { cast: false, paint: false });
-	box(door, trimMat, 1.3, 2.44, 0.1, 0, 1.22, -0.01, { paint: true });
+	box(door, darkMat, 1.12, 2.32, 0.09, 0, 1.16, 0.03, { cast: false });
+	box(door, trimMat, 1.3, 2.44, 0.1, 0, 1.22, -0.01);
 	for (let i = -2; i <= 2; i++) {
-		box(door, darkMat, 0.025, 2.0, 0.03, i * 0.19, 1.12, 0.085, {
-			cast: false,
-			paint: false
-		});
+		box(door, darkMat, 0.025, 2.0, 0.03, i * 0.19, 1.12, 0.085, { cast: false });
 	}
 	const pull = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.46, 10), goldMat);
 	pull.position.set(0.38, 1.08, 0.11);
@@ -647,27 +681,18 @@ export function createHouseScene({
 	// read against white stucco.
 	const garageDoor = new THREE.Group();
 	house.add(garageDoor);
-	box(garageDoor, darkMat, 4.08, 2.36, 0.06, 0, 1.14, -0.035, {
-		cast: false,
-		paint: false
-	});
-	box(garageDoor, trimMat, 4, 2.28, 0.1, 0, 1.14, 0, { paint: true });
+	box(garageDoor, darkMat, 4.08, 2.36, 0.06, 0, 1.14, -0.035, { cast: false });
+	box(garageDoor, trimMat, 4, 2.28, 0.1, 0, 1.14, 0);
 	for (let i = 0; i < 5; i++) {
-		box(garageDoor, darkMat, 3.9, 0.035, 0.045, 0, 0.24 + i * 0.44, 0.065, {
-			cast: false,
-			paint: false
-		});
+		box(garageDoor, darkMat, 3.9, 0.035, 0.045, 0, 0.24 + i * 0.44, 0.065, { cast: false });
 	}
-	box(garageDoor, darkMat, 0.045, 2.16, 0.05, 0, 1.14, 0.066, {
-		cast: false,
-		paint: false
-	});
+	box(garageDoor, darkMat, 0.045, 2.16, 0.05, 0, 1.14, 0.066, { cast: false });
 
 	// ------------------------------------------------------------- portico
-	const canopy = box(house, trimMat, 3.05, 0.22, 2.34, 0, 2.72, 0, { paint: true });
-	const canopyCap = box(house, roofMat, 3.12, 0.06, 2.42, 0, 2.86, 0, { paint: false });
-	const postL = box(house, trimMat, 0.15, 2.62, 0.15, 0, 1.31, 0, { paint: true });
-	const postR = box(house, trimMat, 0.15, 2.62, 0.15, 0, 1.31, 0, { paint: true });
+	const canopy = box(house, trimMat, 3.05, 0.22, 2.34, 0, 2.72, 0);
+	const canopyCap = box(house, roofMat, 3.12, 0.06, 2.42, 0, 2.86, 0);
+	const postL = box(house, trimMat, 0.15, 2.62, 0.15, 0, 1.31, 0);
+	const postR = box(house, trimMat, 0.15, 2.62, 0.15, 0, 1.31, 0);
 	const stepA = box(house, stoneMat, 2.05, 0.14, 0.5, 0, 0.07, 0);
 	const stepB = box(house, stoneMat, 2.25, 0.1, 0.5, 0, 0.05, 0);
 	const stepC = box(house, stoneMat, 2.45, 0.06, 0.5, 0, 0.03, 0);
@@ -680,23 +705,17 @@ export function createHouseScene({
 	// Glass balcony: slab + frameless-looking glass panels with slim posts.
 	const balcony = new THREE.Group();
 	upper.add(balcony);
-	const balconySlab = box(balcony, trimMat, 1, 0.2, 1.72, 0, 0.1, 0.86, { paint: true });
-	const balconyUnder = box(balcony, darkMat, 0.99, 0.08, 1.7, 0, -0.02, 0.86, {
-		paint: false
-	});
-	const rail = box(balcony, railGlassMat, 1, 0.94, 0.03, 0, 0.7, 1.69, {
+	const balconySlab = box(balcony, trimMat, 1, 0.2, 1.72, 0, 0.1, 0.86);
+	const balconyUnder = box(balcony, darkMat, 0.99, 0.08, 1.7, 0, -0.02, 0.86);
+	box(balcony, railGlassMat, 1, 0.94, 0.03, 0, 0.7, 1.69, {
 		cast: false,
-		receive: false,
-		paint: false
+		receive: false
 	});
-	rail.userData.solid = true;
-	const topRail = box(balcony, trimMat, 1, 0.06, 0.07, 0, 1.2, 1.69, { paint: true });
-	const bottomRail = box(balcony, darkMat, 1, 0.045, 0.07, 0, 0.23, 1.69, {
-		paint: false
-	});
+	const topRail = box(balcony, trimMat, 1, 0.06, 0.07, 0, 1.2, 1.69);
+	const bottomRail = box(balcony, darkMat, 1, 0.045, 0.07, 0, 0.23, 1.69);
 	const posts = [];
 	for (const x of [-0.5, 0, 0.5]) {
-		posts.push(box(balcony, darkMat, 0.035, 0.98, 0.035, x, 0.71, 1.69, { paint: false }));
+		posts.push(box(balcony, darkMat, 0.035, 0.98, 0.035, x, 0.71, 1.69));
 	}
 
 	// ------------------------------------------------------------- landscaping
@@ -725,19 +744,17 @@ export function createHouseScene({
 
 	const path = box(house, stoneMat, 1.5, 0.045, 3.6, 0, 0.02, 0, {
 		cast: false,
-		receive: true,
-		paint: false
+		receive: true
 	});
 	const drive = box(house, driveMat, 1, 0.04, 4.6, 0, 0.015, 0, {
 		cast: false,
-		receive: true,
-		paint: false
+		receive: true
 	});
 
 	function makePlanter() {
 		const group = new THREE.Group();
-		box(group, stoneMat, 1.45, 0.42, 1.45, 0, 0.21, 0, { paint: false });
-		box(group, plinthMat, 1.28, 0.05, 1.28, 0, 0.44, 0, { paint: false });
+		box(group, stoneMat, 1.45, 0.42, 1.45, 0, 0.21, 0);
+		box(group, plinthMat, 1.28, 0.05, 1.28, 0, 0.44, 0);
 		const rnd = mulberry(91);
 		for (let i = 0; i < 5; i++) {
 			const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.35 + rnd() * 0.18, 1), plantMat);
@@ -903,8 +920,6 @@ export function createHouseScene({
 	// angle survives via baseElev below.
 	const baseYaw = 0;
 	const baseElev = 0.115;
-	let radius = 20.5;
-	let cover = 1;
 
 	const fitPoints = Array.from({ length: 8 }, () => new THREE.Vector3());
 	const fitPoint = new THREE.Vector3();
@@ -957,12 +972,11 @@ export function createHouseScene({
 
 	const pointer = { x: 0, y: 0 };
 	const rig = { yaw: 0, pitch: 0 };
-	const BASE_RADIUS = () => radius;
 
 	function placeCamera() {
 		const yaw = baseYaw + rig.yaw;
 		const elev = baseElev + rig.pitch;
-		const r = BASE_RADIUS();
+		const r = radius;
 		camera.position.set(
 			target.x + Math.sin(yaw) * Math.cos(elev) * r,
 			target.y + Math.sin(elev) * r,
@@ -972,78 +986,48 @@ export function createHouseScene({
 	}
 
 	// --------------------------------------------------------------- theme
-	let themeTarget = 0;
-	let themeValue = 0;
 	let envDark = null;
 	let envLight = null;
 	let environmentDark = null;
 
-	const lightSky = new THREE.Color(LIGHT.hemiSky);
-	const lightGround = new THREE.Color(LIGHT.hemiGround);
-	const lightSun = new THREE.Color(LIGHT.sun);
-	const lightRim = new THREE.Color(LIGHT.rim);
-	const lightFill = new THREE.Color(LIGHT.fill);
-	const lightGlass = new THREE.Color(LIGHT.glassColor);
-	const lightEmissive = new THREE.Color(LIGHT.glassEmissive);
-	const lightPad = new THREE.Color(LIGHT.pad);
-	const lightRoof = new THREE.Color(LIGHT.roof);
-	const lightStone = new THREE.Color(LIGHT.stone);
-	const lightDrive = new THREE.Color(LIGHT.drive);
-	const lightPlant = new THREE.Color(LIGHT.plant);
-	const lightTrunk = new THREE.Color(LIGHT.trunk);
-
-	const darkSky = new THREE.Color(DARK.hemiSky);
-	const darkGround = new THREE.Color(DARK.hemiGround);
-	const darkSun = new THREE.Color(DARK.sun);
-	const darkRim = new THREE.Color(DARK.rim);
-	const darkFill = new THREE.Color(DARK.fill);
-	const darkGlass = new THREE.Color(DARK.glassColor);
-	const darkEmissive = new THREE.Color(DARK.glassEmissive);
-	const darkPad = new THREE.Color(DARK.pad);
-	const darkRoof = new THREE.Color(DARK.roof);
-	const darkStone = new THREE.Color(DARK.stone);
-	const darkDrive = new THREE.Color(DARK.drive);
-	const darkPlant = new THREE.Color(DARK.plant);
-	const darkTrunk = new THREE.Color(DARK.trunk);
-
 	const scratch = new THREE.Color();
 
 	function applyTheme(k) {
-		hemi.color.copy(lightSky).lerp(darkSky, k);
-		hemi.groundColor.copy(lightGround).lerp(darkGround, k);
-		hemi.intensity = lerp(LIGHT.hemi, DARK.hemi, k);
+		mixColor(hemi.color, 'hemiSky', k);
+		mixColor(hemi.groundColor, 'hemiGround', k);
+		hemi.intensity = mixNumber('hemiI', k);
 
-		sun.color.copy(lightSun).lerp(darkSun, k);
-		sun.intensity = lerp(LIGHT.sunI, DARK.sunI, k);
-		rim.color.copy(lightRim).lerp(darkRim, k);
-		rim.intensity = lerp(LIGHT.rimI, DARK.rimI, k);
-		fill.color.copy(lightFill).lerp(darkFill, k);
-		fill.intensity = lerp(LIGHT.fillI, DARK.fillI, k);
+		mixColor(sun.color, 'sun', k);
+		sun.intensity = mixNumber('sunI', k);
+		mixColor(rim.color, 'rim', k);
+		rim.intensity = mixNumber('rimI', k);
+		mixColor(fill.color, 'fill', k);
+		fill.intensity = mixNumber('fillI', k);
 
-		renderer.toneMappingExposure = lerp(LIGHT.exposure, DARK.exposure, k);
-		scene.environmentIntensity = lerp(LIGHT.env, DARK.env, k);
+		renderer.toneMappingExposure = mixNumber('exposure', k);
+		scene.environmentIntensity = mixNumber('envI', k);
 
-		glassMat.color.copy(lightGlass).lerp(darkGlass, k);
-		glassMat.emissive.copy(lightEmissive).lerp(darkEmissive, k);
-		glassMat.emissiveIntensity = lerp(LIGHT.glassEmissiveI, DARK.glassEmissiveI, k);
-		lampMat.emissiveIntensity = k * 1.6;
-		entryLight.intensity = k * 3.2;
+		mixColor(glassMat.color, 'glassColor', k);
+		mixColor(glassMat.emissive, 'glassEmissive', k);
+		glassMat.emissiveIntensity = mixNumber('glassEmissiveI', k);
+		lampMat.emissiveIntensity = mixNumber('lampI', k);
+		entryLight.intensity = mixNumber('entryI', k);
 
-		padMat.color.copy(lightPad).lerp(darkPad, k);
-		padMat.opacity = lerp(LIGHT.padOpacity, DARK.padOpacity, k);
-		shadowCatcherMat.opacity = lerp(LIGHT.shadow, DARK.shadow, k);
-		contactMat.opacity = lerp(0.42, 0.62, k);
+		mixColor(padMat.color, 'pad', k);
+		padMat.opacity = mixNumber('padOpacity', k);
+		shadowCatcherMat.opacity = mixNumber('shadow', k);
+		contactMat.opacity = mixNumber('contact', k);
 
-		roofMat.color.copy(lightRoof).lerp(darkRoof, k);
-		stoneMat.color.copy(lightStone).lerp(darkStone, k);
-		driveMat.color.copy(lightDrive).lerp(darkDrive, k);
-		plantMat.color.copy(lightPlant).lerp(darkPlant, k);
-		trunkMat.color.copy(lightTrunk).lerp(darkTrunk, k);
-		scratch.copy(lightStone).lerp(darkStone, k);
+		mixColor(roofMat.color, 'roof', k);
+		roofMat.roughness = mixNumber('roofRough', k);
+		mixColor(stoneMat.color, 'stone', k);
+		mixColor(driveMat.color, 'drive', k);
+		mixColor(plantMat.color, 'plant', k);
+		mixColor(trunkMat.color, 'trunk', k);
+
+		// The plinth is the stone colour, kept well below the walls.
+		mixColor(scratch, 'stone', k);
 		plinthMat.color.copy(scratch).multiplyScalar(0.26);
-
-		// Roof should stay a touch darker than the trim in both modes.
-		roofMat.roughness = lerp(0.72, 0.65, k);
 	}
 
 	// -------------------------------------------------------------- env maps
@@ -1101,9 +1085,6 @@ export function createHouseScene({
 	applyEnvironment(themeTarget > 0.5);
 
 	// --------------------------------------------------------- sizing / loop
-	let width = 0;
-	let height = 0;
-
 	function resize() {
 		const rect = stage.getBoundingClientRect();
 		const w = Math.max(1, Math.round(rect.width));
@@ -1130,13 +1111,6 @@ export function createHouseScene({
 
 	const resizeObserver = new ResizeObserver(resize);
 	resizeObserver.observe(stage);
-
-	let visible = true;
-	let running = false;
-	let raf = 0;
-	let last = performance.now();
-	let ready = false;
-	let intro = reduced ? 1 : 0;
 
 	const intersectionObserver = new IntersectionObserver(
 		(entries) => {
@@ -1270,7 +1244,6 @@ export function createHouseScene({
 		dispose
 	};
 
-	let disposed = false;
 	if (/^#[0-9a-f]{6}$/i.test(initialWall ?? '')) {
 		wallMat.userData.paint.uPaintColor.value.set(initialWall);
 		wallMat.userData.paint.uPaintPrev.value.set(initialWall);

@@ -1,6 +1,6 @@
 <script>
-	import { untrack } from 'svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import HouseCanvas from './HouseCanvas.svelte';
 
 	const MIN_AREA = 10;
 	const MAX_AREA = 500;
@@ -19,16 +19,12 @@
 	let area = $state(DEFAULT_AREA);
 	let wall = $state(DEFAULT_WALL);
 	let trim = $state(DEFAULT_TRIM);
-	let ready = $state(false);
-	let canvasEl = $state.raw(null);
-	let scene = $state.raw(null);
 
 	const progress = $derived(((area - MIN_AREA) / (MAX_AREA - MIN_AREA)) * 100);
-	const style = $derived(
+	const band = $derived(
 		STYLES.find((entry) => area >= entry.min && area <= entry.max) ?? STYLES[STYLES.length - 1]
 	);
 	const rooms = $derived(Math.max(1, Math.round(area / 30)));
-	const tickProgress = $derived(((area - MIN_AREA) / (MAX_AREA - MIN_AREA)) * (STYLES.length - 1));
 
 	const clampArea = (value) => {
 		const number = Number(value);
@@ -59,59 +55,6 @@
 		}
 	});
 
-	// Three.js is loaded only where there is a canvas, so the server render and
-	// the initial HTML stay free of the WebGL payload.
-	$effect(() => {
-		const canvas = canvasEl;
-		if (!canvas) return;
-
-		let cancelled = false;
-		let instance = null;
-
-		import('#lib/houseScene.js')
-			.then(({ createHouseScene }) => {
-				if (cancelled) return;
-				instance = createHouseScene({
-					canvas,
-					host: canvas.parentElement,
-					initialWall: untrack(() => wall),
-					initialTrim: untrack(() => trim),
-					initialArea: untrack(() => area),
-					onReady: () => {
-						ready = true;
-					}
-				});
-				scene = instance;
-			})
-			.catch((error) => {
-				console.warn('The 3D house could not start; the painted backdrop remains.', error);
-			});
-
-		return () => {
-			cancelled = true;
-			instance?.dispose();
-			if (scene === instance) scene = null;
-		};
-	});
-
-	$effect(() => {
-		const current = scene;
-		if (!current) return;
-		current.setArea(area);
-	});
-
-	$effect(() => {
-		const current = scene;
-		if (!current) return;
-		current.setWallColor(wall);
-	});
-
-	$effect(() => {
-		const current = scene;
-		if (!current) return;
-		current.setTrimColor(trim);
-	});
-
 	// The colour value is applied from state rather than rendered on the server:
 	// a server-rendered `value` is stripped during hydration, and Chrome complains
 	// that the temporary empty colour is not a valid CSS colour.
@@ -131,10 +74,7 @@
 	}
 </script>
 
-<div class="scene-wrap" aria-hidden="true">
-	<div class="wash"></div>
-	<canvas bind:this={canvasEl} class="gl" class:ready></canvas>
-</div>
+<HouseCanvas {area} {wall} {trim} />
 
 <div class="deck">
 	<div class="deck-head">
@@ -174,12 +114,12 @@
 			step="1"
 			bind:value={area}
 			style={`--progress:${progress}%`}
-			aria-valuetext={`${area} ${m.estimator_unit_m2()} · ${style.name}`} />
+			aria-valuetext={`${area} ${m.estimator_unit_m2()} · ${band.name}`} />
 	</label>
 
 	<div class="ticks" aria-hidden="true">
 		{#each STYLES as entry, index (entry.id)}
-			<span class:on={index <= tickProgress}></span>
+			<span class:on={index <= (progress / 100) * (STYLES.length - 1)}></span>
 		{/each}
 	</div>
 
@@ -214,47 +154,6 @@
 </div>
 
 <style>
-	.scene-wrap {
-		position: absolute;
-		inset: 0;
-		z-index: 0;
-		overflow: hidden;
-		border-top-left-radius: inherit;
-		border-top-right-radius: inherit;
-		pointer-events: none;
-		background:
-			radial-gradient(58% 48% at 72% 16%, rgb(255 246 222 / 0.62), transparent 68%),
-			radial-gradient(72% 62% at 16% 0%, rgb(205 226 242 / 0.4), transparent 70%);
-	}
-
-	.wash {
-		position: absolute;
-		inset: 0;
-		background: linear-gradient(
-			180deg,
-			transparent 58%,
-			color-mix(in oklab, var(--bg-primary) 12%, transparent) 78%,
-			color-mix(in oklab, var(--bg-primary) 55%, transparent) 100%
-		);
-		pointer-events: none;
-	}
-
-	.gl {
-		position: absolute;
-		inset: 0;
-		z-index: 1;
-		display: block;
-		width: 100%;
-		height: 100%;
-		pointer-events: none;
-		opacity: 0;
-		transition: opacity 0.8s ease;
-	}
-
-	.gl.ready {
-		opacity: 1;
-	}
-
 	.deck {
 		position: absolute;
 		z-index: 3;
@@ -542,17 +441,7 @@
 		}
 	}
 
-	@media (prefers-color-scheme: dark) {
-		.scene-wrap {
-			background:
-				radial-gradient(58% 48% at 72% 16%, rgb(255 184 102 / 0.1), transparent 68%),
-				radial-gradient(72% 62% at 16% 0%, rgb(58 98 148 / 0.16), transparent 72%);
-		}
-
-	}
-
 	@media (prefers-reduced-motion: reduce) {
-		.gl,
 		.reset,
 		.wheel,
 		.ticks span {
