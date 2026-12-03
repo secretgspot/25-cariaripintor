@@ -30,17 +30,26 @@ export const bandFor = (area) =>
 	BANDS.find((band) => area >= band.min && area <= band.max) ?? BANDS[BANDS.length - 1];
 
 /**
- * One-tap pairings of wall + trim. They cover the creams, greens, warm tones
- * and blues that suit a Cariari façade, so the deck needs nothing else: pick a
- * swatch and the house repaints.
+ * Wall swatches. The creams stay soft, but the sand, sage, terracotta and sky
+ * are pushed so the row reads as colour rather than five shades of beige.
  */
-export const PALETTES = [
-	{ id: 'blanco', wall: '#ffffff', trim: '#ffffff' },
-	{ id: 'arena', wall: '#e6d8c3', trim: '#fffaf2' },
-	{ id: 'salvia', wall: '#cdd8c2', trim: '#f7f4ec' },
-	{ id: 'terracota', wall: '#c98a6b', trim: '#f4e7d9' },
-	{ id: 'niebla', wall: '#b9c9d6', trim: '#ffffff' },
-	{ id: 'piedra', wall: '#cfc8bd', trim: '#f6f2ea' }
+export const WALLS = [
+	{ id: 'blanco', value: '#ffffff' },
+	{ id: 'arena', value: '#e7c894' },
+	{ id: 'salvia', value: '#a7c49a' },
+	{ id: 'terracota', value: '#c06a3c' },
+	{ id: 'niebla', value: '#93b8d8' }
+];
+
+/**
+ * Trim swatches: white, a clearly warm cream and a clearly cool grey. The cream
+ * and grey are pushed darker than real trim paint so the three rings stay
+ * tellable apart against a light deck.
+ */
+export const TRIMS = [
+	{ id: 'blanco', value: '#ffffff' },
+	{ id: 'marfil', value: '#ecd9b8' },
+	{ id: 'gris', value: '#9fb0bd' }
 ];
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -105,14 +114,6 @@ export function setTrim(value) {
 	queuePersist();
 }
 
-export function applyPalette(id) {
-	const palette = PALETTES.find((entry) => entry.id === id);
-	if (!palette) return;
-	design.wall = palette.wall;
-	design.trim = palette.trim;
-	queuePersist();
-}
-
 export function resetDesign() {
 	design.area = DEFAULT_AREA;
 	design.wall = DEFAULT_WALL;
@@ -130,23 +131,16 @@ function applyParams(params) {
 	if (HEX.test(`#${trim ?? ''}`)) design.trim = `#${trim.toLowerCase()}`;
 }
 
-function onHashChange() {
-	const params = new URLSearchParams(location.hash.slice(1));
-	if (![...params.keys()].length) return;
-	applyParams(params);
-}
-
 /**
- * Called once from the hero on mount. A shared link wins over the stored
- * design; otherwise the stored design wins over the defaults.
+ * Called once from the hero on mount. A `#a=…&w=…&t=…` deep link wins over the
+ * stored design; otherwise the stored design wins over the defaults.
  */
 export function hydrateDesign() {
 	if (!browser || hydrated) return;
 	hydrated = true;
 
 	const params = new URLSearchParams(location.hash.slice(1));
-	const shared = ['a', 'w', 't'].some((key) => params.has(key));
-	if (shared) {
+	if (['a', 'w', 't'].some((key) => params.has(key))) {
 		applyParams(params);
 	} else {
 		try {
@@ -162,7 +156,12 @@ export function hydrateDesign() {
 	}
 
 	design.loaded = true;
-	window.addEventListener('hashchange', onHashChange);
+	// A pasted or edited hash applies without a reload; nothing writes back.
+	window.addEventListener('hashchange', () => {
+		const next = new URLSearchParams(location.hash.slice(1));
+		if (![...next.keys()].length) return;
+		applyParams(next);
+	});
 	// Flush a pending debounce before the tab goes away so a reopened visit
 	// shows the last design rather than one step behind.
 	window.addEventListener('pagehide', () => {
@@ -171,22 +170,7 @@ export function hydrateDesign() {
 	});
 }
 
-// ---------------------------------------------------------------- sharing
-export function designHash() {
-	const params = new URLSearchParams({
-		a: String(design.area),
-		w: design.wall.slice(1),
-		t: design.trim.slice(1)
-	});
-	return `#${params.toString()}`;
-}
-
-export function designUrl() {
-	if (!browser) return '';
-	return `${location.href.split('#')[0]}${designHash()}`;
-}
-
-/** Plain-text recap used in the share sheet, WhatsApp text and contact email. */
+/** Plain-text recap used in the contact email. */
 export function designSummary() {
 	return `${design.area} m² · ${m.house_walls()} ${design.wall} · ${m.house_trim()} ${design.trim}`;
 }

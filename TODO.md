@@ -82,12 +82,13 @@ Status: `[ ]` open · `[~]` in progress · `[x]` done
       `houseDesign.svelte.js`). Turns the hero into a funnel. **M / high value**
 - [x] **A2 — Shareable design link** (`#a=220&w=e8dcc8&t=ffffff`). Also solves
       I3. **S–M**
-      The deck copies and shares this link, but the address bar is left alone:
-      gtag wraps `history.replaceState`, so every live URL update trips
-      SvelteKit's dev-only `history_api_conflict` warning.
-- [x] **A3 — "Send this to us" snapshot**
-      `canvas.toDataURL()` on a manual render → WhatsApp / mailto with the
-      painted façade. **M / high value**
+      Only the reader ships now: a `#a=…&w=…&t=…` URL hydrates the design, the
+      address bar is never rewritten (gtag wraps `history.replaceState`, which
+      trips Kit's dev-only `history_api_conflict` warning). The copy-link button
+      was removed with the rest of the share UI.
+- [ ] **A3 — "Send this to us" snapshot** — dropped on request: a copy/share
+      button made no sense for this page. The scene no longer exposes
+      `snapshot()` and the canvas is never read back.
 - [ ] **A4 — Finish selector** — dropped: the deck now holds six palette
       swatches plus reset in one row, and three finish chips of the same size do
       not fit on that line at any deck width. The shader keeps its single

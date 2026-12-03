@@ -4,37 +4,27 @@
 	import {
 		design,
 		BANDS,
-		PALETTES,
+		WALLS,
+		TRIMS,
 		MIN_AREA,
 		MAX_AREA,
 		bandFor,
 		setArea,
-		applyPalette,
+		setWall,
+		setTrim,
 		resetDesign,
 		hydrateDesign,
-		designUrl,
-		designSummary
 	} from '#lib/houseDesign.svelte.js';
 	import HouseCanvas from './HouseCanvas.svelte';
 
-	const PHONE = String(import.meta.env.VITE_PHONE ?? '+506 8709 5738').replace(/\D/g, '');
-
-	let canvasApi = $state.raw(null);
 	let sceneFailed = $state(false);
-	let copied = $state(false);
-	let copyTimer = 0;
 
 	const progress = $derived(((design.area - MIN_AREA) / (MAX_AREA - MIN_AREA)) * 100);
 	const band = $derived(bandFor(design.area));
 	const bandName = $derived(m[`house_style_${band.id}`]());
 	const rooms = $derived(Math.max(1, Math.round(design.area / 30)));
-	const activePalette = $derived(
-		PALETTES.find(
-			(palette) => palette.wall === design.wall && palette.trim === design.trim
-		)?.id ?? null
-	);
 
-	// Storage or a shared link land after hydration; the deck's `.boot` veil
+	// Storage or a deep link lands after hydration; the deck's `.boot` veil
 	// hides the server defaults until then.
 	$effect(() => {
 		hydrateDesign();
@@ -43,147 +33,32 @@
 	const trackArea = (source) =>
 		track('house_area', { area: design.area, band: bandFor(design.area).id, source });
 
-	function choosePalette(palette) {
-		applyPalette(palette.id);
-		track('house_palette', { palette: palette.id });
+	function chooseWall(swatch) {
+		setWall(swatch.value);
+		track('house_color', { surface: 'wall', color: swatch.id });
 	}
 
-	async function copyLink() {
-		const url = designUrl();
-		try {
-			await navigator.clipboard.writeText(url);
-		} catch {
-			const field = document.createElement('input');
-			field.value = url;
-			field.setAttribute('readonly', '');
-			field.style.position = 'fixed';
-			field.style.opacity = '0';
-			document.body.append(field);
-			field.select();
-			document.execCommand('copy');
-			field.remove();
-		}
-		copied = true;
-		clearTimeout(copyTimer);
-		copyTimer = setTimeout(() => (copied = false), 1800);
-		track('house_share', { method: 'copy' });
-	}
-
-	function dataUrlToFile(dataUrl) {
-		const [meta, encoded] = dataUrl.split(',');
-		const mime = meta.slice(5, meta.indexOf(';')) || 'image/png';
-		const binary = atob(encoded);
-		const bytes = new Uint8Array(binary.length);
-		for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
-		return new File([bytes], 'cariari-painter-design.png', { type: mime });
-	}
-
-	function downloadPng(dataUrl) {
-		const link = document.createElement('a');
-		link.href = dataUrl;
-		link.download = `cariari-painter-${design.area}m2.png`;
-		document.body.append(link);
-		link.click();
-		link.remove();
-	}
-
-	async function sendDesign() {
-		const dataUrl = canvasApi?.snapshot() ?? null;
-		const file = dataUrl ? dataUrlToFile(dataUrl) : null;
-		const text = `${designSummary()}\n${designUrl()}`;
-
-		if (file && navigator.canShare?.({ files: [file] })) {
-			try {
-				await navigator.share({ files: [file], title: m.house_send(), text });
-				track('house_send', { method: 'native' });
-				return;
-			} catch (error) {
-				// The visitor closed the share sheet: that is not a failure.
-				if (error?.name === 'AbortError') return;
-			}
-		}
-
-		// Desktop browsers cannot attach files to wa.me, so the image downloads
-		// and the chat opens with the design details already written out.
-		if (dataUrl) downloadPng(dataUrl);
-		window.open(`https://wa.me/${PHONE}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
-		track('house_send', { method: 'whatsapp' });
+	function chooseTrim(swatch) {
+		setTrim(swatch.value);
+		track('house_color', { surface: 'trim', color: swatch.id });
 	}
 </script>
 
 <HouseCanvas
-	bind:this={canvasApi}
 	bind:failed={sceneFailed}
 	area={design.area}
 	wall={design.wall}
-	trim={design.trim} />
+	trim={design.trim}
+/>
 
 <div class="deck" class:boot={!design.loaded}>
 	<div class="deck-head">
 		<div class="readout">
 			<span class="area">{design.area}</span>
 			<span class="unit">{m.estimator_unit_m2()}</span>
-			<span class="rooms"
-				>{rooms === 1 ? m.house_room() : m.house_rooms({ count: rooms })}</span
-			>
-		</div>
-		<div class="head-actions">
-			<button
-				type="button"
-				class="icon"
-				class:on={copied}
-				onclick={copyLink}
-				title={copied ? m.house_copied() : m.house_share()}
-				aria-label={copied ? m.house_copied() : m.house_share()}>
-				{#if copied}
-					<svg
-						viewBox="0 0 24 24"
-						width="16"
-						height="16"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="1.8"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true">
-						<path d="m20 6-11 11-5-5" />
-					</svg>
-				{:else}
-					<svg
-						viewBox="0 0 24 24"
-						width="16"
-						height="16"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="1.8"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true">
-						<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-						<path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-					</svg>
-				{/if}
-			</button>
-			<button
-				type="button"
-				class="icon"
-				onclick={sendDesign}
-				title={m.house_send_hint()}
-				aria-label={m.house_send()}>
-				<svg
-					viewBox="0 0 24 24"
-					width="16"
-					height="16"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="1.8"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					aria-hidden="true">
-					<path d="m22 2-7 20-4-9-9-4Z" />
-					<path d="M22 2 11 13" />
-				</svg>
-			</button>
+			<span class="rooms">
+				{rooms === 1 ? m.house_room() : m.house_rooms({ count: rooms })}
+			</span>
 		</div>
 	</div>
 
@@ -198,7 +73,8 @@
 			oninput={(event) => setArea(event.currentTarget.value)}
 			onchange={() => trackArea('hero')}
 			style={`--progress:${progress}%`}
-			aria-valuetext={`${design.area} ${m.estimator_unit_m2()} · ${bandName}`} />
+			aria-valuetext={`${design.area} ${m.estimator_unit_m2()} · ${bandName}`}
+		/>
 	</label>
 
 	<div class="ticks" aria-hidden="true">
@@ -209,17 +85,32 @@
 
 	{#if !sceneFailed}
 		<div class="presets">
-			<div class="swatches" role="group" aria-label={m.house_palettes()}>
-				{#each PALETTES as palette (palette.id)}
+			<div class="group" role="group" aria-label={m.house_walls()}>
+				{#each WALLS as swatch (swatch.id)}
 					<button
 						type="button"
-						class="swatch"
-						class:on={activePalette === palette.id}
-						style={`--w:${palette.wall};--t:${palette.trim}`}
-						aria-pressed={activePalette === palette.id}
-						aria-label={m[`house_palette_${palette.id}`]()}
-						title={m[`house_palette_${palette.id}`]()}
-						onclick={() => choosePalette(palette)}></button>
+						class="swatch wall"
+						class:on={design.wall === swatch.value}
+						style={`--c:${swatch.value}`}
+						aria-pressed={design.wall === swatch.value}
+						aria-label={`${m.house_walls()} · ${m[`house_color_${swatch.id}`]()}`}
+						title={m[`house_color_${swatch.id}`]()}
+						onclick={() => chooseWall(swatch)}
+					></button>
+				{/each}
+			</div>
+			<div class="group" role="group" aria-label={m.house_trim()}>
+				{#each TRIMS as swatch (swatch.id)}
+					<button
+						type="button"
+						class="swatch trim"
+						class:on={design.trim === swatch.value}
+						style={`--c:${swatch.value}`}
+						aria-pressed={design.trim === swatch.value}
+						aria-label={`${m.house_trim()} · ${m[`house_color_${swatch.id}`]()}`}
+						title={m[`house_color_${swatch.id}`]()}
+						onclick={() => chooseTrim(swatch)}
+					></button>
 				{/each}
 			</div>
 			<button
@@ -227,7 +118,8 @@
 				class="reset"
 				onclick={resetDesign}
 				title={m.house_reset()}
-				aria-label={m.house_reset()}>
+				aria-label={m.house_reset()}
+			>
 				<svg
 					viewBox="0 0 24 24"
 					width="16"
@@ -237,7 +129,8 @@
 					stroke-width="1.8"
 					stroke-linecap="round"
 					stroke-linejoin="round"
-					aria-hidden="true">
+					aria-hidden="true"
+				>
 					<path d="M3 12a9 9 0 1 0 3-6.7" />
 					<path d="M3 4v5h5" />
 				</svg>
@@ -263,7 +156,7 @@
 			top: 26px;
 			right: 34px;
 			left: auto;
-			width: clamp(300px, 30vw, 360px);
+			width: clamp(368px, 30vw, 388px);
 		}
 	}
 
@@ -277,8 +170,6 @@
 	.deck-head {
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
-		gap: 10px;
 	}
 
 	.readout {
@@ -314,13 +205,6 @@
 		white-space: nowrap;
 	}
 
-	.head-actions {
-		display: flex;
-		align-items: center;
-		gap: 12px;
-	}
-
-	.icon,
 	.reset {
 		position: relative;
 		flex: 0 0 auto;
@@ -328,6 +212,7 @@
 		place-items: center;
 		width: 24px;
 		height: 24px;
+		margin-left: 2px;
 		padding: 0;
 		border: 0;
 		border-radius: 50%;
@@ -338,26 +223,15 @@
 		touch-action: manipulation;
 		transition:
 			opacity 0.2s ease,
-			transform 0.35s ease,
-			color 0.2s ease;
-	}
-
-	.icon:hover,
-	.reset:hover {
-		opacity: 1;
-	}
-
-	.icon.on {
-		opacity: 1;
-		color: #c4992f;
+			transform 0.35s ease;
 	}
 
 	.reset:hover {
+		opacity: 1;
 		transform: rotate(-40deg);
 	}
 
 	/* 24 px of ink, 44 px of thumb: the pseudo-element takes the taps. */
-	.icon::before,
 	.reset::before {
 		content: '';
 		position: absolute;
@@ -365,7 +239,6 @@
 		border-radius: 50%;
 	}
 
-	.icon:focus-visible,
 	.reset:focus-visible {
 		outline: 2px solid #c4992f;
 		outline-offset: 2px;
@@ -461,15 +334,19 @@
 		border-radius: 4px;
 	}
 
+	/* One row: wall discs, a wider gap, trim rings, then reset. Below ~360 px
+	   the trim group and reset wrap onto a second line intact. */
 	.presets {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
-		gap: 4px;
+		column-gap: 14px;
+		row-gap: 2px;
 		margin-top: 2px;
 	}
 
-	.swatches {
+	.group {
 		display: flex;
 		align-items: center;
 	}
@@ -477,8 +354,8 @@
 	.swatch {
 		position: relative;
 		flex: 0 0 auto;
-		width: 44px;
-		height: 44px;
+		width: 38px;
+		height: 38px;
 		padding: 0;
 		border: 0;
 		background: none;
@@ -489,23 +366,24 @@
 	.swatch::before {
 		content: '';
 		position: absolute;
-		inset: 11px;
+		inset: 9.5px;
 		border-radius: 50%;
-		background: var(--w);
-		box-shadow:
-			inset 0 0 0 3px var(--t),
-			0 0 0 1px rgb(0 0 0 / 0.2);
+		background: var(--c);
+		box-shadow: 0 0 0 1px rgb(0 0 0 / 0.22);
 		transition: transform 0.15s ease;
 	}
 
+	/* Trim reads as a ring, walls as a filled disc — no labels needed. */
+	.trim::before {
+		background: radial-gradient(circle, transparent 0 44%, var(--c) 45%);
+	}
+
 	.swatch:hover::before {
-		transform: scale(1.1);
+		transform: scale(1.12);
 	}
 
 	.swatch.on::before {
-		box-shadow:
-			inset 0 0 0 3px var(--t),
-			0 0 0 2px #c4992f;
+		box-shadow: 0 0 0 2px #c4992f;
 	}
 
 	.swatch:focus-visible {
@@ -537,15 +415,10 @@
 		.area {
 			font-size: 2.1rem;
 		}
-
-		.swatches {
-			margin-left: -8px;
-		}
 	}
 
 	@media (prefers-reduced-motion: reduce) {
 		.deck,
-		.icon,
 		.reset,
 		.swatch::before,
 		.ticks span {
