@@ -1,6 +1,7 @@
 <script>
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { SITE_URL } from '#lib/site.js';
 	import Header from '../components/Header.svelte';
 	import Process from '../components/Process.svelte';
 	import Footer from '../components/Footer.svelte';
@@ -14,62 +15,72 @@
 
 	const locale = getLocale();
 	const wordmark = `/assets/logos/cariari_painter_v6_${locale}`;
-	const ogImage = `https://cariaripintor.com/assets/logos/og-image${locale === 'en' ? '-en' : ''}.jpg`;
+	const ogImage = `${SITE_URL}/assets/logos/og-image${locale === 'en' ? '-en' : ''}.jpg`;
+	let { data } = $props();
 </script>
 
 <svelte:head>
 	<title>{m.meta_title()}</title>
 	<meta name="description" content={m.meta_description()} />
-	<link rel="canonical" href="https://cariaripintor.com/" />
+	<link rel="canonical" href={`${SITE_URL}/`} />
 	<meta property="og:type" content="website" />
 	<meta property="og:site_name" content="Cariari Painter" />
 	<meta property="og:locale" content={locale === 'es' ? 'es_CR' : 'en_US'} />
 	<meta property="og:title" content={m.meta_title()} />
 	<meta property="og:description" content={m.meta_description()} />
-	<meta property="og:url" content="https://cariaripintor.com/" />
+	<meta property="og:url" content={`${SITE_URL}/`} />
 	<meta property="og:image" content={ogImage} />
+	<meta property="og:image:alt" content={m.meta_title()} />
 	<meta name="twitter:card" content="summary_large_image" />
 	<meta name="twitter:title" content={m.meta_title()} />
 	<meta name="twitter:description" content={m.meta_description()} />
 	<meta name="twitter:image" content={ogImage} />
+	<meta name="twitter:image:alt" content={m.meta_title()} />
 </svelte:head>
 
-<article id="home" class="home">
+<div id="home" class="home">
 	<Header />
 
-	<section id="section--home-hero">
-		<House />
-		<img
-			src={`${wordmark}.webp`}
-			srcset={`${wordmark}-800.webp 800w, ${wordmark}.webp 1424w`}
-			sizes="(min-width: 1440px) 54vw, (min-width: 481px) 73vw, 96vw"
-			width="1424"
-			height="751"
-			alt="Cariari Painter logo, exterior home painting services in Cariari, Costa Rica"
-			class="hero-text-1"
-			loading="eager"
-			decoding="async"
-			fetchpriority="high" />
-	</section>
+	<main class="main">
+		<section id="section--home-hero">
+			<House />
+			<img
+				src={`${wordmark}.webp`}
+				srcset={`${wordmark}-800.webp 800w, ${wordmark}.webp 1424w`}
+				sizes="(min-width: 1440px) 54vw, (min-width: 481px) 73vw, 96vw"
+				width="1424"
+				height="751"
+				alt={m.logo_alt()}
+				class="hero-text-1"
+				loading="eager"
+				decoding="async"
+				fetchpriority="high" />
+		</section>
 
-	<Intro />
+		<Intro />
 
-	<Process />
-	<Estimator />
+		<Process />
+		<Estimator />
 
-	<Faq />
+		<Faq />
 
-	<Mission />
+		<Mission />
 
-	<Contact />
+		<Contact now={data.now} />
 
-	<Ad />
+		<Ad />
+	</main>
 
 	<Footer />
-</article>
+</div>
 
 <style>
-	article {
+	.main {
+		/* The grid lives on .home; contents keeps the sections as its items. */
+		display: contents;
+	}
+
+	.home {
 		display: grid;
 		/* min() keeps the content column inside narrow viewports: a bare 42ch
 		   is ~374px wide and overflows phones. */
@@ -79,7 +90,7 @@
 		position: relative;
 		background: var(--bg-primary);
 		width: 100%;
-		/* body is a grid: without this the article grows to its min-content
+		/* body is a grid: without this the container grows to its min-content
 		   width (~320px) and overflows when a classic scrollbar is present. */
 		min-width: 0;
 

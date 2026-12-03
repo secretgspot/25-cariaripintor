@@ -101,6 +101,35 @@ Status: `[ ]` open · `[~]` in progress · `[x]` done
 
 ---
 
+## Launch audit — 2026-12-02
+
+Full pass: Svelte autofixer (12/12 components clean), production build, axe at
+320/390/1440 in light and dark, keyboard order, WebKit, locale SSR + switch, and
+the contact action end to end.
+
+- [x] `robots.txt` + `sitemap.xml`; canonical, OG, Twitter and JSON-LD all point
+      at `https://25-cariaripintor.vercel.app` (single source: `src/lib/site.js`
+      and `src/app.html`)
+- [x] Paraglide strategy is `['cookie', 'baseLocale']`, so crawlers and
+      first-time visitors get Spanish; English stays opt-in via the cookie
+- [x] `<main>` landmark (`display: contents`, grids untouched); Process heading
+      restored as `sr-only` so `aria-labelledby` resolves
+- [x] Contrast: `--txt-tertiary` 42 % light / 66 % dark, new `--txt-footer` for
+      the navy contact + footer text — axe reports 0 violations
+- [x] Visible `:focus-visible` ring on the Send button
+- [x] Duplicate `id="a"` gradients renamed (Intro seal, Footer house)
+- [x] `logo_alt` and the two flag `aria-label`s localized (es + en)
+- [x] Honeypot (`company`) + 2 s time-trap in `+page.server.js`; subject line
+      strips CR/LF
+- [x] Light/dark `theme-color`, `og:image:alt`, 180 px apple-touch-icon
+- [x] ~8 MB of unused assets removed; dead `Mission Script` `@font-face` and
+      unused `src/lib/utils.js` deleted; header paths are root-absolute
+- [x] `project.inlang/cache` untracked and ignored
+- [ ] GA4 consent gating — deliberately not implemented: needs a cookie/consent
+      decision from the owner, not a silent code change
+
+---
+
 ## Deliberately not doing
 
 A "Paint All" button, drag-to-orbit, and an instruction hint in the deck — all

@@ -133,7 +133,7 @@
 	</h2>
 
 	<div class="calc-wrapper">
-		<aside class="inputs">
+		<div class="inputs">
 			<fieldset class="group">
 				<legend>{m.estimator_size()}</legend>
 				<p class="hint">{m.estimator_size_hint()}</p>
@@ -246,9 +246,9 @@
 			{m.estimator_note()}
 			</small>
 
-		</aside>
+		</div>
 
-		<aside class="outputs" aria-live="polite">
+		<div class="outputs" aria-live="polite">
 			<h3>
 				<span>{design.area}</span>
 				<small>{m.estimator_unit_m2()}</small>
@@ -279,7 +279,7 @@
 					— {currency === 'colones' ? m.estimator_switch_to_dollars() : m.estimator_switch_to_colons()}
 				</span>
 			</button>
-		</aside>
+		</div>
 	</div>
 </section>
 

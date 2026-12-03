@@ -1,13 +1,14 @@
 <script>
 	import { getLocale, setLocale } from '#lib/paraglide/runtime.js';
+	import { m } from '#lib/paraglide/messages.js';
 
 	let locale = $state(getLocale());
 </script>
 
 <header>
 	<img
-		src="./assets/logo.svg"
-		alt="Cariari Painters logo, exterior home painting services in Cariari, Costa Rica"
+		src="/assets/logo.svg"
+		alt={m.logo_alt()}
 		class="logo"
 		width="60"
 		height="80"
@@ -22,10 +23,10 @@
 			class:active={locale === 'es'}
 			aria-pressed={locale === 'es'}
 			title="Español"
-			aria-label="Cambiar a español"
+			aria-label={m.lang_switch_es()}
 			id="es"
 		>
-			<img src="./assets/flag_cr.png" alt="" width="27" height="27" loading="lazy" />
+			<img src="/assets/flag_cr.png" alt="" width="27" height="27" loading="lazy" />
 		</button>
 		<button
 			type="button"
@@ -34,10 +35,10 @@
 			class:active={locale === 'en'}
 			aria-pressed={locale === 'en'}
 			title="English"
-			aria-label="Switch to English"
+			aria-label={m.lang_switch_en()}
 			id="en"
 		>
-			<img src="./assets/flag_usa.png" alt="" width="27" height="27" loading="lazy" />
+			<img src="/assets/flag_usa.png" alt="" width="27" height="27" loading="lazy" />
 		</button>
 	</div>
 </header>

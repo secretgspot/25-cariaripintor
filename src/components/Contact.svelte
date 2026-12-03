@@ -5,6 +5,9 @@
 	let sending = $state(false);
 	let success = $state(false);
 	let error = $state(false);
+	// The server stamps the form render time (see `load`), so SSR and
+	// hydration agree. A submission faster than a human can type is rejected.
+	let { now = 0 } = $props();
 </script>
 
 <section class="contact" id="contact">
@@ -80,6 +83,11 @@
 				};
 			}}>
 			<input type="hidden" name="design" value={designSummary()} />
+			<input type="hidden" name="startedAt" value={now} />
+			<div class="hp" aria-hidden="true" inert>
+				<label for="company">Company</label>
+				<input type="text" id="company" name="company" tabindex="-1" autocomplete="off" />
+			</div>
 			<div>
 				<label for="name">
 					<!-- Name -->
@@ -207,6 +215,16 @@
 		border: 0;
 	}
 
+	/* Honeypot: off-screen, inert and hidden from assistive technology. A bot
+	   that fills it is quietly accepted by the action and nothing is sent. */
+	.hp {
+		position: absolute;
+		left: -10000px;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+	}
+
 	.design-recap {
 		display: flex;
 		align-items: center;
@@ -251,7 +269,7 @@
 		}
 
 		label {
-			color: var(--txt-tertiary);
+			color: var(--txt-footer);
 		}
 
 		input,
@@ -263,6 +281,11 @@
 			border-radius: var(--border-radius);
 			color: var(--txt-inverted);
 		}
+	}
+
+	.send-message:focus-visible {
+		outline: 2px solid var(--color-white);
+		outline-offset: 3px;
 	}
 
 	.success {

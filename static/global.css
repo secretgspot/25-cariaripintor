@@ -1,11 +1,4 @@
 @font-face {
-	font-family: 'Mission Script';
-	font-style: normal;
-	font-weight: normal;
-	src: local('Mission Script'), url('/assets/fonts/Mission-Script.woff') format('woff');
-}
-
-@font-face {
 	font-family: "Lavanderia-Sturdy";
 	src: url("/assets/fonts/Lavanderia-Sturdy.eot");
 	src: url("/assets/fonts/Lavanderia-Sturdy.eot?#iefix")format("embedded-opentype"),
@@ -40,6 +33,9 @@
 	--size-small: 1rem;
 	--size-medium: 2rem;
 	--size-large: 3rem;
+	/* The footer and the contact form sit on the same navy in both themes,
+	   so they need a text colour that is light regardless of colour-scheme. */
+	--txt-footer: hsl(215, 20%, 82%);
 }
 
 @media (prefers-color-scheme: light) {
@@ -53,7 +49,8 @@
 		--bg-tertiary: hsla(38, 11%, 90%, 1);
 		--txt-primary: hsl(215, 21%, 33%);
 		--txt-secondary: oklab(0.29 -0.02 -0.12);
-		--txt-tertiary: hsl(215, 21%, 54%);
+		/* 42% (not 54%) so small muted copy clears 4.5:1 on --bg-secondary. */
+		--txt-tertiary: hsl(215, 21%, 42%);
 		--txt-inverted: hsl(36, 12%, 99%);
 		--txt-title: var(--txt-inverted);
 		--border-color: var(--bg-tertiary);
@@ -78,7 +75,7 @@
 		--bg-tertiary: hsla(215, 18%, 27%, 1);
 		--txt-primary: hsla(180, 3%, 76%, 1);
 		--txt-secondary: oklab(0.69 -0.02 -0.12 / 1);
-		--txt-tertiary: hsla(180, 3%, 60%, 1);
+		--txt-tertiary: hsla(180, 3%, 66%, 1);
 		--txt-inverted: hsla(215, 14%, 82%, 1);
 		--txt-title: hsla(0, 0%, 0%, 1);
 		--border-color: var(--bg-tertiary);
@@ -176,4 +173,17 @@ h1 {
 [hide],
 .hide {
 	display: none;
+}
+
+/* Visually hidden but still announced by assistive technology. */
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+	border: 0;
 }

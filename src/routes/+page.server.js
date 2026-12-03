@@ -2,10 +2,14 @@ import { fail } from '@sveltejs/kit';
 import { VITE_GOOGLE_EMAIL } from '$app/env/private';
 import transporter from '#lib/emailSetup.server.js';
 
+export const load = () => ({ now: Date.now() });
+
 const MAX_NAME = 100;
 const MAX_EMAIL = 254;
 const MAX_MESSAGE = 5000;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// A person cannot fill this form in under two seconds; a script can.
+const MIN_FILL_MS = 2000;
 
 /** @param {unknown} value */
 const clean = (value) => (typeof value === 'string' ? value.trim() : '');
@@ -27,6 +31,18 @@ const escapeHtml = (value) =>
 export const actions = {
 	sendMessage: async ({ request }) => {
 		const formData = await request.formData();
+
+		// Honeypot: real visitors never see this field. Pretend it worked so a
+		// bot gets no signal that it was caught.
+		if (clean(formData.get('company'))) {
+			return { success: true };
+		}
+
+		const startedAt = Number(formData.get('startedAt'));
+		if (!Number.isFinite(startedAt) || startedAt <= 0 || Date.now() - startedAt < MIN_FILL_MS) {
+			return fail(400, { error: 'invalid' });
+		}
+
 		const name = clean(formData.get('name'));
 		const email = clean(formData.get('email'));
 		const body = clean(formData.get('message'));
@@ -46,13 +62,15 @@ export const actions = {
 		const safeName = escapeHtml(name);
 		const safeEmail = escapeHtml(email);
 		const safeBody = escapeHtml(body).replace(/\r?\n/g, '<br />');
+		// Header values must not carry line breaks (header injection).
+		const subjectName = name.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
 
 		try {
 			await transporter.sendMail({
 				from: VITE_GOOGLE_EMAIL,
 				to: VITE_GOOGLE_EMAIL,
 				replyTo: email,
-				subject: `Cariari Painter message from ${name}`,
+				subject: `Cariari Painter message from ${subjectName}`,
 				text: `${name} <${email}>\n\n${body}${design ? `\n\nDesign: ${design}` : ''}`,
 				html: `
 					<div style="font-family: 'Lato', Helvetica, Arial, sans-serif; font-size: 16px; line-height: 1.6; color: #333333;">

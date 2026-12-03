@@ -28,10 +28,10 @@
 </script>
 
 <section class="process" aria-labelledby="process-title">
-	<!-- <h2 class="title" id="process-title">{m.process_title()}</h2> -->
+	<h2 class="sr-only" id="process-title">{m.process_title()}</h2>
 
 	<div class="grid">
-		{#each steps as step}
+		{#each steps as step (step.image)}
 			<article class="card">
 				<img
 					class="media"
@@ -60,17 +60,6 @@
 		container-type: inline-size;
 		padding: var(--size-medium) var(--size-small) 0;
 		background: var(--bg-tertiary);
-	}
-
-	.title {
-		display: flex;
-		justify-content: center;
-		align-items: center;
-		margin-block: 0 var(--size-medium);
-		background: var(--gradient-gold) fixed;
-		color: transparent;
-		-webkit-background-clip: text;
-		background-clip: text;
 	}
 
 	.grid {
